@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "spire-style-telemetry",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-12",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.1
+    }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "spire-style-telemetry",
+      "database_id": "11991bc2-448b-4ac6-8ac2-f7767be9a6e2"
+    }
+  ]
+  // Optional: enable R2 in Cloudflare Dashboard and uncomment below to collect binary training frames via POST /v1/frames
+  // "r2_buckets": [
+  //   {
+  //     "binding": "FRAMES_BUCKET",
+  //     "bucket_name": "spire-style-frames"
+  //   }
+  // ]
+}

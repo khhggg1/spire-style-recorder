@@ -1,0 +1,12 @@
+{
+  "id": "SpireStyleRecorder",
+  "name": "战绩与风格分析中心 (SpireStyleRecorder)",
+  "author": "不祥妖精",
+  "description": "《杀戮尖塔2》单人/联机实时战绩排行、全量历史胜率与分职业卡牌抓取率分析中心（F7 / 主菜单 / 顶栏入口），支持 S/L 接续与自愿匿名社区统计。联机安全，队友无需安装。",
+  "version": "2.1.0",
+  "has_pck": false,
+  "has_dll": true,
+  "dependencies": [],
+  "affects_gameplay": false,
+  "min_game_version": "0.115.0"
+}

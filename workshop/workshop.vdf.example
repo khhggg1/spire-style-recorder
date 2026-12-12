@@ -1,0 +1,11 @@
+"workshopitem"
+{
+	"appid"		"2868840"
+	"publishedfileid"		"0"
+	"contentfolder"		"<PATH_TO_REPO>\\dist\\SpireStyleRecorder"
+	"previewfile"		"<PATH_TO_REPO>\\workshop\\preview.jpg"
+	"visibility"		"2"
+	"title"		"战绩与风格分析中心 (SpireStyleRecorder)"
+	"description"		"《杀戮尖塔2》单人/联机实时战绩排行、全量历史胜率与分职业卡牌抓取率分析中心（F7 / 主菜单 / 顶栏入口），支持 S/L 接续与自愿匿名社区统计。联机安全，队友无需安装。作者：不祥妖精"
+	"changenote"		"v2.1.0"
+}

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\mod\src\Stats\StatsModels.cs" />
+    <Compile Include="..\..\mod\src\Stats\AwardsCalculator.cs" />
+    <Compile Include="..\..\mod\src\Stats\AnalyticsAggregator.cs" />
+    <Compile Include="..\..\mod\src\Stats\ZhLocalizationIndex.cs" />
+    <Compile Include="..\..\mod\src\Stats\CardPoolIndex.cs" />
+  </ItemGroup>
+</Project>

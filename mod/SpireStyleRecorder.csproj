@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>SpireStyleRecorder</AssemblyName>
+    <RootNamespace>SpireStyleRecorder</RootNamespace>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <Deterministic>true</Deterministic>
+    <DebugType>portable</DebugType>
+    <NoWarn>$(NoWarn);CS8632;CS0618;CS0436;CS1998;MSB3277;MSB3243</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <SpireAdvisorModDir Condition="'$(SpireAdvisorModDir)' == ''">..\..\spire-advisor\mod</SpireAdvisorModDir>
+    <Sts2GameDataDir Condition="'$(Sts2GameDataDir)' == ''">D:\steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64</Sts2GameDataDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <Publicize Include="sts2" IncludeCompilerGeneratedMembers="false" IncludeVirtualMembers="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="$(SpireAdvisorModDir)\HostSrc\**\*.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\Shim\RunContext.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Advisor\FrameSource.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Decisions\CardSelect.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Decisions\Labels.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Decisions\Rooms.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Decisions\Scanner.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Game\Capture.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Game\DrawKnowledgeTracker.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Game\InputLog.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\src\Game\WinHistory.cs" />
+    <Compile Include="src\**\*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2">
+      <HintPath>$(Sts2GameDataDir)\sts2.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="GodotSharp">
+      <HintPath>$(Sts2GameDataDir)\GodotSharp.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="0Harmony">
+      <HintPath>$(Sts2GameDataDir)\0Harmony.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

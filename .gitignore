@@ -1,0 +1,21 @@
+# Build artifacts
+mod/bin/
+mod/obj/
+tools/VerifyAnalytics/bin/
+tools/VerifyAnalytics/obj/
+dist/
+tools/steamcmd/
+
+# Personal config, credentials, and logs
+*.config.json
+workshop/workshop.vdf
+cloud/.wrangler/
+cloud/.dev.vars
+cloud/node_modules/
+*.log
+
+# Python / IDE
+__pycache__/
+*.pyc
+.vs/
+*.user
