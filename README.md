@@ -2,14 +2,14 @@
   <img src="workshop/preview.jpg" width="220" alt="SpireStyleRecorder" />
 </p>
 
-# 战绩与风格分析中心 (SpireStyleRecorder v2.1.0)
+# 战绩与风格分析中心 (SpireStyleRecorder v2.2.0)
 
-作者：**不祥妖精**  
+作者：**不祥妖精 (BuxiangYaojing)**  
 适用《杀戮尖塔2》（Slay the Spire 2）：`v0.115.0`  
 Steam 创意工坊页面：https://steamcommunity.com/sharedfiles/filedetails/?id=3854968441  
 GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/releases
 
-一款面向《杀戮尖塔2》的黑曜石暗金风格**单人/多人联机战绩排行、全量历史胜率分析、分职业卡牌抓取率统计、个人打法录制与专属 AI 微调**模组。声明 `"affects_gameplay": false`，**纯只读分析、联机安全不掉同步、队友无需安装**。
+一款面向《杀戮尖塔2》的黑曜石暗金风格**单人/多人联机战绩排行、全量历史胜率分析、分职业卡牌抓取率统计、个人打法录制与专属 AI 微调**模组。**v2.2.0 起支持中英自动双语与顶栏一键 `EN / 中文` 切换**。声明 `"affects_gameplay": false`，**纯只读分析、联机安全不掉同步、队友无需安装**。
 
 ---
 
@@ -22,9 +22,10 @@ GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/release
    - 顶部支持 **「仅看原版 / 包含模组局」**、模式（全部/单人/联机）与结局（全部/胜利/失败）筛选。
 3. **卡牌抓取率（按本职业 / 其他卡牌两类分开查看）**
    - 自动识别本职业专属卡池与无色/跨职业/事件等特殊卡池，在「来源」列以彩色徽章标明原职业归属；支持按角色、两类分看/单看与抓取率排序。
-   - 自动扫描游戏主包、本地 `mods\` 与 Steam 创意工坊 `.pck` 内的中文词条，历史模组角色与卡牌也能正常显示中文。
-4. **打法与运营习惯**
+   - 自动扫描游戏主包、本地 `mods\` 与 Steam 创意工坊 `.pck` 内的中文 / 英文词条，历史模组角色与卡牌也能准确本地化显示。
+4. **打法与运营习惯 & 中英自动双语**
    - 2×2 数据卡片对比火堆锻造/睡觉比例及睡觉平均血线、地图路线偏好、商店消费结构、战斗出牌构成与王牌单卡。
+   - 自动匹配游戏语言（简体中文 / English），并支持在分析中心顶栏点击 **`EN / 中文`** 按钮即时切换界面与全套卡牌/角色/称号语言。
 5. **支持 S/L 接续与自愿匿名社区统计**
    - 退出重进（S/L）自动按对局种子接续原目录步数与战绩，战斗中重打自动回滚不重复叠加。
    - 首次打开面板提供完全自愿、**默认关闭**的匿名社区统计开关，仅在原版完赛局结束时后台 Gzip 压缩上报匿名摘要（绝不上传昵称、Steam ID、好友信息或本地路径）。
@@ -40,7 +41,7 @@ GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/release
 访问 https://steamcommunity.com/sharedfiles/filedetails/?id=3854968441 点击 **订阅**，进入游戏「设置 → Mods」启用并重启即可。
 
 ### 方式二：手动下载 Releases 压缩包
-1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.1.0-STS2-0.115.0.zip`；
+1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.2.0-STS2-0.115.0.zip`；
 2. 解压，将整个 `SpireStyleRecorder` 文件夹放到 `<杀戮尖塔2目录>\mods\` 下；
 3. 启动游戏 → 设置 → Mods 启用并重启。
 

@@ -20,8 +20,13 @@ internal static class NameResolver
     private static readonly ConcurrentDictionary<string, string> _monsters = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, string> _potions = new(StringComparer.OrdinalIgnoreCase);
 
-    private static readonly object _diskLock = new();
-    private static volatile ZhLocalizationIndex? _diskIndex;
+    private static readonly object _zhLock = new();
+    private static readonly object _enLock = new();
+    private static readonly object _poolLock = new();
+    private static volatile ZhLocalizationIndex? _diskIndexZh;
+    private static volatile ZhLocalizationIndex? _diskIndexEn;
+    private static volatile bool _poolsLoaded;
+    private static volatile bool _gameIsChinese = true;
     private static readonly CardPoolIndex _cardPools = new();
 
     public static Font? BodyFont { get; private set; }
@@ -30,6 +35,7 @@ internal static class NameResolver
     public static void Init()
     {
         LoadFonts();
+        _gameIsChinese = (LocManager.Instance?.Language ?? "").StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         _cards.Clear();
         _relics.Clear();
         _chars.Clear();
@@ -97,8 +103,13 @@ internal static class NameResolver
             Log.Warn("NameResolver live card pools partial skip: " + e.Message);
         }
 
-        // Pre-warm disk .pck / Workshop zhs index asynchronously
-        Task.Run(EnsureDiskIndexLoaded);
+        // Pre-warm current locale .pck / Workshop index first, then the alternate locale
+        bool primaryZh = Labels.Chinese;
+        Task.Run(() =>
+        {
+            EnsureLocaleLoaded(primaryZh);
+            EnsureLocaleLoaded(!primaryZh);
+        });
     }
 
     private static void RegisterCharacterCardPool(CharacterModel chm, string charEntryId)
@@ -151,28 +162,59 @@ internal static class NameResolver
         catch { }
     }
 
-    public static void EnsureDiskIndexLoaded()
+    public static void EnsureDiskIndexLoaded() => EnsureLocaleLoaded(Labels.Chinese);
+
+    public static void EnsureCurrentLocaleAsync()
     {
-        if (_diskIndex != null)
+        bool needZh = Labels.Chinese;
+        if ((needZh && _diskIndexZh != null) || (!needZh && _diskIndexEn != null))
         {
             return;
         }
-        lock (_diskLock)
+        Task.Run(() => EnsureLocaleLoaded(needZh));
+    }
+
+    private static void EnsureLocaleLoaded(bool chinese)
+    {
+        if (chinese && _diskIndexZh != null) return;
+        if (!chinese && _diskIndexEn != null) return;
+
+        object gate = chinese ? _zhLock : _enLock;
+        lock (gate)
         {
-            if (_diskIndex != null)
-            {
-                return;
-            }
+            if (chinese && _diskIndexZh != null) return;
+            if (!chinese && _diskIndexEn != null) return;
+
+            string locale = chinese ? "zhs" : "eng";
             string gameDir = ResolveGameDir();
-            ZhLocalizationIndex idx = ZhLocalizationIndex.LoadFromGameDir(gameDir);
-            string vocabDir = !string.IsNullOrWhiteSpace(Entry.ModDir)
-                ? Path.Combine(Entry.ModDir, "vocab")
-                : Path.Combine(Path.GetDirectoryName(typeof(NameResolver).Assembly.Location) ?? "", "vocab");
-            _cardPools.LoadFromVocabAndLoc(vocabDir, idx);
-            _diskIndex = idx;
-            Log.Info($"NameResolver disk zhs index ready: {idx.LoadedFileCount} files, {idx.TotalEntryCount} keys, {_cardPools.DiskEntryCount} card pools (from {gameDir})");
+            ZhLocalizationIndex idx = ZhLocalizationIndex.LoadFromGameDir(gameDir, locale);
+            if (!_poolsLoaded)
+            {
+                lock (_poolLock)
+                {
+                    if (!_poolsLoaded)
+                    {
+                        string vocabDir = !string.IsNullOrWhiteSpace(Entry.ModDir)
+                            ? Path.Combine(Entry.ModDir, "vocab")
+                            : Path.Combine(Path.GetDirectoryName(typeof(NameResolver).Assembly.Location) ?? "", "vocab");
+                        _cardPools.LoadFromVocabAndLoc(vocabDir, idx);
+                        _poolsLoaded = true;
+                    }
+                }
+            }
+            if (chinese)
+            {
+                _diskIndexZh = idx;
+            }
+            else
+            {
+                _diskIndexEn = idx;
+            }
+            Log.Info($"NameResolver disk {locale} index ready: {idx.LoadedFileCount} files, {idx.TotalEntryCount} keys, {_cardPools.DiskEntryCount} card pools (from {gameDir})");
         }
     }
+
+    private static ZhLocalizationIndex? CurrentDiskIndex => Labels.Chinese ? _diskIndexZh : _diskIndexEn;
 
     private static string ResolveGameDir()
     {
@@ -242,18 +284,32 @@ internal static class NameResolver
         {
             return "";
         }
-        if (_cards.TryGetValue(norm, out string? live))
+        if (norm.Equals("PET", StringComparison.OrdinalIgnoreCase))
         {
-            return live;
+            return Labels.Chinese ? "召唤物/宠物" : "Summon / Pet";
         }
-        ZhLocalizationIndex? idx = _diskIndex;
+        if (norm.Equals("RELIC_OR_POWER", StringComparison.OrdinalIgnoreCase))
+        {
+            return Labels.Chinese ? "遗物/能力伤害" : "Relic / Power Damage";
+        }
+        ZhLocalizationIndex? idx = CurrentDiskIndex;
+        if (Labels.Chinese == _gameIsChinese)
+        {
+            if (_cards.TryGetValue(norm, out string? live))
+            {
+                return live;
+            }
+            return idx != null ? idx.ResolveCard(norm) : norm;
+        }
         if (idx != null)
         {
-            return idx.ResolveCard(norm);
+            string loc = idx.ResolveCard(norm);
+            if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                return loc;
+            }
         }
-        if (norm.Equals("PET", StringComparison.OrdinalIgnoreCase)) return "召唤物/宠物";
-        if (norm.Equals("RELIC_OR_POWER", StringComparison.OrdinalIgnoreCase)) return "遗物/能力伤害";
-        return norm;
+        return _cards.TryGetValue(norm, out string? fallbackLive) ? fallbackLive : norm;
     }
 
     public static string RelicName(string id)
@@ -263,25 +319,55 @@ internal static class NameResolver
         {
             return "";
         }
-        if (_relics.TryGetValue(norm, out string? live))
+        ZhLocalizationIndex? idx = CurrentDiskIndex;
+        if (Labels.Chinese == _gameIsChinese)
         {
-            return live;
+            if (_relics.TryGetValue(norm, out string? live))
+            {
+                return live;
+            }
+            return idx != null ? idx.ResolveRelic(norm) : norm;
         }
-        ZhLocalizationIndex? idx = _diskIndex;
-        return idx != null ? idx.ResolveRelic(norm) : norm;
+        if (idx != null)
+        {
+            string loc = idx.ResolveRelic(norm);
+            if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                return loc;
+            }
+        }
+        return _relics.TryGetValue(norm, out string? fallbackLive) ? fallbackLive : norm;
     }
 
     public static string CharName(string id)
     {
         string norm = AnalyticsAggregator.NormalizeCharacterId(id);
-        if (_chars.TryGetValue(norm, out string? live))
+        ZhLocalizationIndex? idx = CurrentDiskIndex;
+        if (Labels.Chinese == _gameIsChinese)
         {
-            return live;
+            if (_chars.TryGetValue(norm, out string? live))
+            {
+                return live;
+            }
+            if (idx != null)
+            {
+                return idx.ResolveCharacter(norm);
+            }
         }
-        ZhLocalizationIndex? idx = _diskIndex;
-        if (idx != null)
+        else
         {
-            return idx.ResolveCharacter(norm);
+            if (idx != null)
+            {
+                string loc = idx.ResolveCharacter(norm);
+                if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, norm, StringComparison.OrdinalIgnoreCase))
+                {
+                    return loc;
+                }
+            }
+            if (_chars.TryGetValue(norm, out string? fallbackLive))
+            {
+                return fallbackLive;
+            }
         }
         string builtin = Labels.CharacterName(norm);
         return !string.IsNullOrEmpty(builtin) && !string.Equals(builtin, norm, StringComparison.OrdinalIgnoreCase)
@@ -296,12 +382,24 @@ internal static class NameResolver
         {
             return "";
         }
-        if (_monsters.TryGetValue(norm, out string? live))
+        ZhLocalizationIndex? idx = CurrentDiskIndex;
+        if (Labels.Chinese == _gameIsChinese)
         {
-            return live;
+            if (_monsters.TryGetValue(norm, out string? live))
+            {
+                return live;
+            }
+            return idx != null ? idx.ResolveMonster(norm) : norm;
         }
-        ZhLocalizationIndex? idx = _diskIndex;
-        return idx != null ? idx.ResolveMonster(norm) : norm;
+        if (idx != null)
+        {
+            string loc = idx.ResolveMonster(norm);
+            if (!string.IsNullOrEmpty(loc) && !string.Equals(loc, norm, StringComparison.OrdinalIgnoreCase))
+            {
+                return loc;
+            }
+        }
+        return _monsters.TryGetValue(norm, out string? fallbackLive) ? fallbackLive : norm;
     }
 
     public static string EncounterOrMonsterName(string id)
@@ -311,7 +409,7 @@ internal static class NameResolver
         {
             return "";
         }
-        ZhLocalizationIndex? idx = _diskIndex;
+        ZhLocalizationIndex? idx = CurrentDiskIndex;
         if (idx != null)
         {
             string resolved = idx.ResolveEncounterOrMonster(norm);
@@ -331,11 +429,11 @@ internal static class NameResolver
     {
         return (kind ?? "").Trim().ToLowerInvariant() switch
         {
-            "card" => "卡牌",
-            "relic" => "遗物",
-            "potion" => "药水",
-            "removal" => "删牌",
-            _ => "其他",
+            "card" => Labels.Chinese ? "卡牌" : "Card",
+            "relic" => Labels.Chinese ? "遗物" : "Relic",
+            "potion" => Labels.Chinese ? "药水" : "Potion",
+            "removal" => Labels.Chinese ? "删牌" : "Removal",
+            _ => Labels.Chinese ? "其他" : "Other",
         };
     }
 
@@ -343,11 +441,11 @@ internal static class NameResolver
     {
         return (mode ?? "").Trim().ToLowerInvariant() switch
         {
-            "standard" => "标准",
-            "dread" => "恐惧",
-            "daily" => "每日",
-            "blitz" => "闪电",
-            _ => "标准",
+            "standard" => Labels.Chinese ? "标准" : "Standard",
+            "dread" => Labels.Chinese ? "恐惧" : "Dread",
+            "daily" => Labels.Chinese ? "每日" : "Daily",
+            "blitz" => Labels.Chinese ? "闪电" : "Blitz",
+            _ => Labels.Chinese ? "标准" : "Standard",
         };
     }
 
@@ -370,25 +468,25 @@ internal static class NameResolver
             {
                 return (CharName(info.CharacterId), info.CharacterId, "CHARACTER");
             }
-            return (CardPoolIndex.GetPoolLabelZh(info.PoolKind), "", info.PoolKind);
+            return (CardPoolIndex.GetPoolLabel(info.PoolKind, Labels.Chinese), "", info.PoolKind);
         }
-        return ("其他", "", "OTHER");
+        return (Labels.Chinese ? "其他" : "Other", "", "OTHER");
     }
 
     public static string RoomName(string raw)
     {
         return (raw ?? "").Trim().ToLowerInvariant() switch
         {
-            "monster" => "普通怪",
-            "elite" => "精英",
-            "boss" => "首领",
-            "shop" => "商店",
-            "restsite" or "rest_site" => "火堆",
-            "treasure" => "宝箱",
-            "unknown" => "未知事件",
-            "ancient" => "古神",
-            "" => "未知房间",
-            _ => raw ?? "未知房间",
+            "monster" => Labels.Chinese ? "普通怪" : "Monster",
+            "elite" => Labels.Chinese ? "精英" : "Elite",
+            "boss" => Labels.Chinese ? "首领" : "Boss",
+            "shop" => Labels.Chinese ? "商店" : "Shop",
+            "restsite" or "rest_site" => Labels.Chinese ? "火堆" : "Rest Site",
+            "treasure" => Labels.Chinese ? "宝箱" : "Treasure",
+            "unknown" => Labels.Chinese ? "未知事件" : "Event",
+            "ancient" => Labels.Chinese ? "古神" : "Ancient",
+            "" => Labels.Chinese ? "未知房间" : "Unknown",
+            _ => raw ?? (Labels.Chinese ? "未知房间" : "Unknown"),
         };
     }
 }

@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using SpireAdvisor;
+using SpireAdvisor.Decisions;
 
 namespace SpireStyleRecorder.Ui;
 
@@ -21,6 +22,7 @@ internal sealed class MenuAndTopBarHook : IDisposable
 
     private NTopBar? _attachedBar;
     private MarginContainer? _topBarWrap;
+    private Button? _topBarBtn;
 
     public MenuAndTopBarHook(RecorderConfig cfg, AnalyticsOverlay overlay, Node root)
     {
@@ -53,8 +55,8 @@ internal sealed class MenuAndTopBarHook : IDisposable
 
             _menuBtn = new Button
             {
-                Text = "◆ 战绩与风格分析",
-                CustomMinimumSize = new Vector2(204, 44),
+                Text = Labels.Chinese ? "◆ 战绩与风格分析" : "◆ Run & Style Analytics",
+                CustomMinimumSize = new Vector2(Labels.Chinese ? 204 : 226, 44),
                 MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             };
             StyleBoxFlat normal = new StyleBoxFlat
@@ -204,8 +206,8 @@ internal sealed class MenuAndTopBarHook : IDisposable
 
         Button btn = new Button
         {
-            Text = "◆ 战绩",
-            CustomMinimumSize = new Vector2(82, 36),
+            Text = Labels.Chinese ? "◆ 战绩" : "◆ Stats",
+            CustomMinimumSize = new Vector2(Labels.Chinese ? 82 : 94, 36),
             MouseDefaultCursorShape = Control.CursorShape.PointingHand,
         };
         StyleBoxFlat normal = new StyleBoxFlat
@@ -247,6 +249,25 @@ internal sealed class MenuAndTopBarHook : IDisposable
         right.AddChild(wrap);
         right.MoveChild(wrap, Math.Max(0, timerIdx));
         _topBarWrap = wrap;
+        _topBarBtn = btn;
+    }
+
+    public void RefreshLabels()
+    {
+        try
+        {
+            if (_menuBtn != null && GodotObject.IsInstanceValid(_menuBtn))
+            {
+                _menuBtn.Text = Labels.Chinese ? "◆ 战绩与风格分析" : "◆ Run & Style Analytics";
+                _menuBtn.CustomMinimumSize = new Vector2(Labels.Chinese ? 204 : 226, 44);
+            }
+            if (_topBarBtn != null && GodotObject.IsInstanceValid(_topBarBtn))
+            {
+                _topBarBtn.Text = Labels.Chinese ? "◆ 战绩" : "◆ Stats";
+                _topBarBtn.CustomMinimumSize = new Vector2(Labels.Chinese ? 82 : 94, 36);
+            }
+        }
+        catch { }
     }
 
     public void Dispose()

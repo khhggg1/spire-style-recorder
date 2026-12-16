@@ -118,6 +118,8 @@ internal sealed class RecorderLoop : IDisposable
         BuildIndicator(root);
     }
 
+    private static string T(string zh, string en) => Labels.Chinese ? zh : en;
+
     private void BuildIndicator(Node root)
     {
         try
@@ -127,7 +129,7 @@ internal sealed class RecorderLoop : IDisposable
             {
                 MouseFilter = Control.MouseFilterEnum.Stop,
                 MouseDefaultCursorShape = Control.CursorShape.Move,
-                TooltipText = "按住左键可拖动位置（F12 隐藏/显示）",
+                TooltipText = T("按住左键可拖动位置（F12 隐藏/显示）", "Left-drag to move (F12 to toggle)"),
                 Visible = _indicatorVisible,
             };
             _badgeNormalBox = new StyleBoxFlat
@@ -179,7 +181,7 @@ internal sealed class RecorderLoop : IDisposable
 
             _badgeLabel = new Label
             {
-                Text = "● 风格录制已就绪",
+                Text = T("● 风格录制已就绪", "● Style Recorder Ready"),
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             _badgeLabel.AddThemeColorOverride("font_color", new Color(0.86f, 0.96f, 0.90f));
@@ -366,7 +368,7 @@ internal sealed class RecorderLoop : IDisposable
             }
             ResetScanState();
             _shownState = r.State;
-            UpdateBadge("● 风格录制已就绪");
+            UpdateBadge(T("● 风格录制已就绪", "● Style Recorder Ready"));
             return;
         }
 
@@ -511,7 +513,7 @@ internal sealed class RecorderLoop : IDisposable
             }
             ResetScanState();
             _shownState = ScanState.Multiplayer;
-            UpdateBadge("● 联机录制已关闭");
+            UpdateBadge(T("● 联机录制已关闭", "● Co-op Recording Off"));
             return;
         }
 
@@ -557,7 +559,9 @@ internal sealed class RecorderLoop : IDisposable
                 SyncPeriodicSnapshot(run);
             }
         }
-        UpdateBadge($"● 联机录制中 ({run.Players.Count}人 · 第{run.TotalFloor}层)");
+        UpdateBadge(T(
+            $"● 联机录制中 ({run.Players.Count}人 · 第{run.TotalFloor}层)",
+            $"● Co-op ({run.Players.Count}P · Floor {run.TotalFloor})"));
     }
 
     private void MaybeRefreshLiveOverlay(double nowMs)
@@ -824,8 +828,8 @@ internal sealed class RecorderLoop : IDisposable
         _overlay.MarkDirty();
 
         UpdateBadge(isCoop
-            ? $"● 联机录制中 ({run.Players.Count}人 · 第{run.TotalFloor}层)"
-            : $"● 风格录制中 ({NameResolver.CharName(ch)} 进阶{run.AscensionLevel}) · {_humanSteps} 步");
+            ? T($"● 联机录制中 ({run.Players.Count}人 · 第{run.TotalFloor}层)", $"● Co-op ({run.Players.Count}P · Floor {run.TotalFloor})")
+            : T($"● 风格录制中 ({NameResolver.CharName(ch)} 进阶{run.AscensionLevel}) · {_humanSteps} 步", $"● Recording ({NameResolver.CharName(ch)} A{run.AscensionLevel}) · {_humanSteps} steps"));
     }
 
     private void ResolvePrevious(ScanResult? now, double nowMs)
@@ -896,8 +900,42 @@ internal sealed class RecorderLoop : IDisposable
         if (_activeRunState != null)
         {
             string ch = Labels.NormalizeCharacterId(_activeRunState.Players[0].Character?.Id?.Entry);
-            UpdateBadge($"● 风格录制中 ({NameResolver.CharName(ch)} 进阶{_activeRunState.AscensionLevel}) · {_humanSteps} 步");
+            UpdateBadge(T(
+                $"● 风格录制中 ({NameResolver.CharName(ch)} 进阶{_activeRunState.AscensionLevel}) · {_humanSteps} 步",
+                $"● Recording ({NameResolver.CharName(ch)} A{_activeRunState.AscensionLevel}) · {_humanSteps} steps"));
         }
+    }
+
+    public void RefreshBadgeText()
+    {
+        try
+        {
+            if (_badgePanel != null && GodotObject.IsInstanceValid(_badgePanel))
+            {
+                _badgePanel.TooltipText = T("按住左键可拖动位置（F12 隐藏/显示）", "Left-drag to move (F12 to toggle)");
+            }
+            if (_activeRunState == null)
+            {
+                UpdateBadge(_shownState == ScanState.Multiplayer && !_cfg.RecordMultiplayer
+                    ? T("● 联机录制已关闭", "● Co-op Recording Off")
+                    : T("● 风格录制已就绪", "● Style Recorder Ready"));
+                return;
+            }
+            if (_activeIsCoop)
+            {
+                UpdateBadge(T(
+                    $"● 联机录制中 ({_activeRunState.Players.Count}人 · 第{_activeRunState.TotalFloor}层)",
+                    $"● Co-op ({_activeRunState.Players.Count}P · Floor {_activeRunState.TotalFloor})"));
+            }
+            else
+            {
+                string ch = Labels.NormalizeCharacterId(_activeRunState.Players[0].Character?.Id?.Entry);
+                UpdateBadge(T(
+                    $"● 风格录制中 ({NameResolver.CharName(ch)} 进阶{_activeRunState.AscensionLevel}) · {_humanSteps} 步",
+                    $"● Recording ({NameResolver.CharName(ch)} A{_activeRunState.AscensionLevel}) · {_humanSteps} steps"));
+            }
+        }
+        catch { }
     }
 
     private void RecordAutoStep(RunState run, Decision d, List<string> labels, byte[] frame)

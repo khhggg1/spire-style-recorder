@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Platform;
 using SpireAdvisor;
+using SpireAdvisor.Decisions;
 using SpireStyleRecorder.Stats;
 
 namespace SpireStyleRecorder.Ui;
@@ -30,18 +31,25 @@ internal sealed class AnalyticsOverlay : IDisposable
     private CanvasLayer? _layer;
     private Control? _rootControl;
     private PanelContainer? _modalPanel;
+    private Label? _brandTitleLabel;
+    private Label? _brandSubLabel;
     private Label? _statusLabel;
     private Button? _vanillaBtn;
     private Button? _modeBtn;
     private Button? _outcomeBtn;
     private Button? _telemetryBtn;
+    private Button? _langBtn;
+    private Button? _refreshBtn;
     private Control? _consentOverlay;
+    private VBoxContainer? _consentVBox;
     private readonly Button[] _tabButtons = new Button[5];
     private VBoxContainer? _contentBox;
 
+    public event Action? OnLanguageChanged;
+
     private TabKind _activeTab = TabKind.Overview;
     private readonly AnalyticsFilter _filter = new();
-    private int _cardScopeMode; // 0: 两类分看, 1: 仅本职业, 2: 仅其他牌
+    private int _cardScopeMode; // 0: split, 1: class only, 2: other only
     private List<WhoCarriedSummary>? _cachedRuns;
     private WhoCarriedSummary? _liveSummary;
     private WhoCarriedSummary? _selectedRun;
@@ -181,7 +189,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         _isLoading = true;
         if (_statusLabel != null && GodotObject.IsInstanceValid(_statusLabel))
         {
-            _statusLabel.Text = "正在加载全量对局历史...";
+            _statusLabel.Text = T("正在加载全量对局历史...", "Loading full run history...");
         }
 
         string styleDir = _styleDataDir;
@@ -296,10 +304,11 @@ internal sealed class AnalyticsOverlay : IDisposable
         Panel accentBar = MakeAccentStick(4, 24, GoldBright);
         accentBar.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         brandGroup.AddChild(accentBar);
-        brandGroup.AddChild(MakeLabel("杀戮尖塔 II", 20, GoldBright, bold: true));
-        Label subTitle = MakeLabel("· 战绩与风格分析中心", 15, TextSub);
-        subTitle.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-        brandGroup.AddChild(subTitle);
+        _brandTitleLabel = MakeLabel("", 20, GoldBright, bold: true);
+        brandGroup.AddChild(_brandTitleLabel);
+        _brandSubLabel = MakeLabel("", 15, TextSub);
+        _brandSubLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        brandGroup.AddChild(_brandSubLabel);
         header.AddChild(brandGroup);
 
         _vanillaBtn = MakeHeaderButton("", () =>
@@ -324,14 +333,18 @@ internal sealed class AnalyticsOverlay : IDisposable
         header.AddChild(_outcomeBtn);
 
         _telemetryBtn = MakeHeaderButton("", ToggleTelemetryOptIn);
-        _telemetryBtn.TooltipText = "开启后在原版完赛局结束时，后台匿名上传对局与抓牌统计（不含昵称与 Steam ID）";
         header.AddChild(_telemetryBtn);
 
-        header.AddChild(MakeHeaderButton("↻ 刷新", () =>
+        _langBtn = MakeHeaderButton("EN / 中文", ToggleLanguage);
+        _langBtn.TooltipText = "Switch language / 切换中英文界面";
+        header.AddChild(_langBtn);
+
+        _refreshBtn = MakeHeaderButton("", () =>
         {
             _dirty = true;
             TriggerAsyncReload();
-        }));
+        });
+        header.AddChild(_refreshBtn);
 
         Button closeBtn = MakeHeaderButton("×", Close, dangerHover: true);
         closeBtn.CustomMinimumSize = new Vector2(36, 32);
@@ -357,18 +370,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         tabs.AddThemeConstantOverride("separation", 4);
         tabStrip.AddChild(tabs);
 
-        string[] tabNames =
-        {
-            "◆ 本局战绩",
-            "◆ 总览与胜率",
-            "◆ 卡牌抓取率",
-            "◆ 打法与运营",
-            "◆ 历史对局",
-        };
         for (int i = 0; i < 5; i++)
         {
             TabKind tk = (TabKind)i;
-            Button btn = MakeTabButton(tabNames[i], () =>
+            Button btn = MakeTabButton("", () =>
             {
                 _activeTab = tk;
                 if (tk != TabKind.CurrentRun)
@@ -423,6 +428,50 @@ internal sealed class AnalyticsOverlay : IDisposable
         _rootControl = full;
         _layer.AddChild(full);
         root.AddChild(_layer);
+        RefreshStaticLabels();
+    }
+
+    private void ToggleLanguage()
+    {
+        Labels.Chinese = !Labels.Chinese;
+        _cfg.Language = Labels.Chinese ? "zh" : "en";
+        SaveConfigSafe();
+        NameResolver.EnsureCurrentLocaleAsync();
+        RefreshStaticLabels();
+        OnLanguageChanged?.Invoke();
+        Render();
+    }
+
+    private void RefreshStaticLabels()
+    {
+        if (_brandTitleLabel != null && GodotObject.IsInstanceValid(_brandTitleLabel))
+        {
+            _brandTitleLabel.Text = T("杀戮尖塔 II", "Slay the Spire II");
+        }
+        if (_brandSubLabel != null && GodotObject.IsInstanceValid(_brandSubLabel))
+        {
+            _brandSubLabel.Text = T("· 战绩与风格分析中心", "· Run & Style Analytics");
+        }
+        if (_refreshBtn != null && GodotObject.IsInstanceValid(_refreshBtn))
+        {
+            _refreshBtn.Text = T("↻ 刷新", "↻ Refresh");
+        }
+        string[] tabNames =
+        {
+            T("◆ 本局战绩", "◆ This Run"),
+            T("◆ 总览与胜率", "◆ Overview"),
+            T("◆ 卡牌抓取率", "◆ Card Picks"),
+            T("◆ 打法与运营", "◆ Playstyle"),
+            T("◆ 历史对局", "◆ History"),
+        };
+        for (int i = 0; i < _tabButtons.Length && i < tabNames.Length; i++)
+        {
+            if (_tabButtons[i] != null && GodotObject.IsInstanceValid(_tabButtons[i]))
+            {
+                _tabButtons[i].Text = tabNames[i];
+            }
+        }
+        PopulateConsentDialog();
     }
 
     private void ToggleTelemetryOptIn()
@@ -496,18 +545,50 @@ internal sealed class AnalyticsOverlay : IDisposable
         v.AddThemeConstantOverride("separation", 12);
         box.AddChild(v);
 
-        v.AddChild(MakeSectionHeader("匿名社区数据贡献说明", "完全自愿 · 可随时关闭", GoldBright));
+        _consentVBox = v;
+        full.AddChild(shade);
+        _consentOverlay = shade;
+        PopulateConsentDialog();
+    }
+
+    private void PopulateConsentDialog()
+    {
+        if (_consentVBox == null || !GodotObject.IsInstanceValid(_consentVBox)
+            || _consentOverlay == null || !GodotObject.IsInstanceValid(_consentOverlay))
+        {
+            return;
+        }
+        ClearChildren(_consentVBox);
+        Control shade = _consentOverlay;
+        VBoxContainer v = _consentVBox;
+
+        v.AddChild(MakeSectionHeader(
+            T("匿名社区数据贡献说明", "Optional Anonymous Community Stats"),
+            T("完全自愿 · 可随时关闭", "Opt-in · Toggle anytime"),
+            GoldBright));
         v.AddChild(MakeDivider());
-        v.AddChild(MakeLabel("是否愿意开启匿名对局统计贡献，用于汇聚全服胜率、卡牌抓取率及 AI 选牌研究？", 14, TextLight, bold: true, wrap: true));
-        v.AddChild(MakeLabel("• 默认关闭：完全尊重隐私，顶部「数据贡献」按钮随时可一键开关。", 13, TextSub, wrap: true));
-        v.AddChild(MakeLabel("• 仅传原版：仅在单人/联机原版完赛局结束时，后台压缩异步发送统计摘要（约 5–15 KB，不卡顿游戏）。", 13, TextSub, wrap: true));
-        v.AddChild(MakeLabel("• 绝对匿名：绝不上传玩家昵称、Steam ID、好友列表、聊天或本地文件路径。", 13, WinGreen, wrap: true));
+        v.AddChild(MakeLabel(
+            T("是否愿意开启匿名对局统计贡献，用于汇聚全服胜率、卡牌抓取率及 AI 选牌研究？",
+              "Share anonymized run summaries to contribute to community win rates, card pick rates, and AI research?"),
+            14, TextLight, bold: true, wrap: true));
+        v.AddChild(MakeLabel(
+            T("• 默认关闭：完全尊重隐私，顶部「数据贡献」按钮随时可一键开关。",
+              "• OFF by default: You can toggle the Telemetry button in the header at any time."),
+            13, TextSub, wrap: true));
+        v.AddChild(MakeLabel(
+            T("• 仅传原版：仅在单人/联机原版完赛局结束时，后台压缩异步发送统计摘要（约 5–15 KB，不卡顿游戏）。",
+              "• Vanilla runs only: Sends a small compressed summary (~5–15 KB) asynchronously when a finished vanilla run ends."),
+            13, TextSub, wrap: true));
+        v.AddChild(MakeLabel(
+            T("• 绝对匿名：绝不上传玩家昵称、Steam ID、好友列表、聊天或本地文件路径。",
+              "• Fully anonymous: Never collects player names, Steam IDs, friends lists, chat, or local file paths."),
+            13, WinGreen, wrap: true));
 
         HBoxContainer btnRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         btnRow.AddThemeConstantOverride("separation", 12);
         btnRow.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
 
-        Button declineBtn = MakeHeaderButton("暂不开启", () =>
+        Button declineBtn = MakeHeaderButton(T("暂不开启", "Not Now"), () =>
         {
             _cfg.TelemetryEnabled = false;
             _cfg.TelemetryPrompted = true;
@@ -518,7 +599,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         declineBtn.CustomMinimumSize = new Vector2(110, 36);
         btnRow.AddChild(declineBtn);
 
-        Button acceptBtn = MakeFilterChip("同意开启匿名贡献", WinGreen, selected: true, () =>
+        Button acceptBtn = MakeFilterChip(T("同意开启匿名贡献", "Enable Anonymous Sharing"), WinGreen, selected: true, () =>
         {
             _cfg.TelemetryEnabled = true;
             _cfg.TelemetryPrompted = true;
@@ -526,12 +607,10 @@ internal sealed class AnalyticsOverlay : IDisposable
             shade.Visible = false;
             SyncHeaderControls();
         });
-        acceptBtn.CustomMinimumSize = new Vector2(168, 36);
+        acceptBtn.CustomMinimumSize = new Vector2(180, 36);
         btnRow.AddChild(acceptBtn);
 
         v.AddChild(btnRow);
-        full.AddChild(shade);
-        _consentOverlay = shade;
     }
 
     private void StyleScrollBar(ScrollContainer scroll)
@@ -586,8 +665,9 @@ internal sealed class AnalyticsOverlay : IDisposable
         if (_statusLabel != null && GodotObject.IsInstanceValid(_statusLabel))
         {
             _statusLabel.Text = _isLoading
-                ? "正在扫描历史记录..."
-                : $"共 {report.TotalLoadedRuns} 局 · 筛选 {report.FilteredRunsCount} 局";
+                ? T("正在扫描历史记录...", "Scanning run history...")
+                : T($"共 {report.TotalLoadedRuns} 局 · 筛选 {report.FilteredRunsCount} 局",
+                    $"{report.TotalLoadedRuns} total · {report.FilteredRunsCount} shown");
         }
 
         switch (_activeTab)
@@ -614,7 +694,9 @@ internal sealed class AnalyticsOverlay : IDisposable
     {
         if (_vanillaBtn != null)
         {
-            _vanillaBtn.Text = _filter.VanillaOnly ? "仅看原版 ✓" : "包含模组局";
+            _vanillaBtn.Text = T(
+                _filter.VanillaOnly ? "仅看原版 ✓" : "包含模组局",
+                _filter.VanillaOnly ? "Vanilla Only ✓" : "Include Modded");
             Color accent = _filter.VanillaOnly ? WinGreen : SubtleBorder;
             Color bg = _filter.VanillaOnly ? Tint(WinGreen, 0.16f, CardBg) : CardBg;
             _vanillaBtn.AddThemeStyleboxOverride("normal", MakeFlatBox(bg, accent, 1, 6, 12, 6));
@@ -624,24 +706,29 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             _modeBtn.Text = _filter.Mode switch
             {
-                RunModeFilter.Solo => "模式: 仅单人",
-                RunModeFilter.Coop => "模式: 仅联机",
-                _ => "模式: 全部",
+                RunModeFilter.Solo => T("模式: 仅单人", "Mode: Solo"),
+                RunModeFilter.Coop => T("模式: 仅联机", "Mode: Co-op"),
+                _ => T("模式: 全部", "Mode: All"),
             };
         }
         if (_outcomeBtn != null)
         {
             _outcomeBtn.Text = _filter.Outcome switch
             {
-                OutcomeFilter.Victory => "结局: 仅胜利",
-                OutcomeFilter.Defeat => "结局: 仅失败",
-                _ => "结局: 全部",
+                OutcomeFilter.Victory => T("结局: 仅胜利", "Result: Victory"),
+                OutcomeFilter.Defeat => T("结局: 仅失败", "Result: Defeat"),
+                _ => T("结局: 全部", "Result: All"),
             };
         }
         if (_telemetryBtn != null)
         {
             bool on = _cfg.TelemetryEnabled;
-            _telemetryBtn.Text = on ? "数据贡献: 开 ✓" : "数据贡献: 关";
+            _telemetryBtn.Text = T(
+                on ? "数据贡献: 开 ✓" : "数据贡献: 关",
+                on ? "Telemetry: ON ✓" : "Telemetry: OFF");
+            _telemetryBtn.TooltipText = T(
+                "开启后在原版完赛局结束时，后台匿名上传对局与抓牌统计（不含昵称与 Steam ID）",
+                "When enabled, uploads anonymous summaries (~5-15 KB) after finished vanilla runs (no names or Steam IDs).");
             Color accent = on ? WinGreen : SubtleBorder;
             Color bg = on ? Tint(WinGreen, 0.16f, CardBg) : CardBg;
             _telemetryBtn.AddThemeStyleboxOverride("normal", MakeFlatBox(bg, accent, 1, 6, 12, 6));
@@ -700,12 +787,15 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             HBoxContainer backBar = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             backBar.AddThemeConstantOverride("separation", 10);
-            backBar.AddChild(MakeHeaderButton("‹ 返回当前/最新对局", () =>
+            backBar.AddChild(MakeHeaderButton(T("‹ 返回当前/最新对局", "‹ Back to Live / Latest Run"), () =>
             {
                 _selectedRun = null;
                 Render();
             }));
-            backBar.AddChild(MakeBadgePill($"正在查看历史对局 · {ShortDate(target?.StartedAt ?? "")}", AccentBlue));
+            backBar.AddChild(MakeBadgePill(
+                T($"正在查看历史对局 · {ShortDate(target?.StartedAt ?? "")}",
+                  $"Viewing Past Run · {ShortDate(target?.StartedAt ?? "")}"),
+                AccentBlue));
             _contentBox!.AddChild(backBar);
         }
 
@@ -715,8 +805,11 @@ internal sealed class AnalyticsOverlay : IDisposable
             VBoxContainer ev = new VBoxContainer();
             ev.AddThemeConstantOverride("separation", 6);
             emptyCard.AddChild(ev);
-            ev.AddChild(MakeLabel("暂无对局数据", 16, GoldBright, bold: true));
-            ev.AddChild(MakeLabel("开始单人或多人联机游玩一局后，这里会实时显示完整战斗与队友贡献分析。", 14, TextSub, wrap: true));
+            ev.AddChild(MakeLabel(T("暂无对局数据", "No Run Data Yet"), 16, GoldBright, bold: true));
+            ev.AddChild(MakeLabel(
+                T("开始单人或多人联机游玩一局后，这里会实时显示完整战斗与队友贡献分析。",
+                  "Start a solo or co-op run to see live combat stats, damage shares, and teammate breakdowns here."),
+                14, TextSub, wrap: true));
             _contentBox!.AddChild(emptyCard);
             return;
         }
@@ -726,8 +819,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         Color outColor = OutcomeColor(target.Outcome);
         PlayerRunStats? primaryPlayer = target.GetLocalPlayer() ?? target.Players.FirstOrDefault();
         string heroTitle = target.IsMultiplayer
-            ? $"多人联机 ({target.Players.Count}人) · 进阶 {target.Ascension}"
-            : $"{(primaryPlayer != null ? NameResolver.CharName(primaryPlayer.Character) : "未知角色")} · 进阶 {target.Ascension}";
+            ? T($"多人联机 ({target.Players.Count}人) · 进阶 {target.Ascension}",
+                $"Co-op ({target.Players.Count}P) · Ascension {target.Ascension}")
+            : T($"{(primaryPlayer != null ? NameResolver.CharName(primaryPlayer.Character) : "未知角色")} · 进阶 {target.Ascension}",
+                $"{(primaryPlayer != null ? NameResolver.CharName(primaryPlayer.Character) : "Unknown")} · Ascension {target.Ascension}");
 
         PanelContainer hdrCard = MakeCard(accentLeft: outColor, bg: CardBgElevated, padH: 18, padV: 14);
         HBoxContainer heroRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -744,26 +839,28 @@ internal sealed class AnalyticsOverlay : IDisposable
         outPill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         titleRow.AddChild(outPill);
         titleRow.AddChild(MakeLabel(heroTitle, 20, TextLight, bold: true));
-        PanelContainer floorPill = MakeBadgePill($"第{target.Act}幕 第{target.Floor}层", GoldPrimary);
+        PanelContainer floorPill = MakeBadgePill(
+            T($"第{target.Act}幕 第{target.Floor}层", $"Act {target.Act} · Floor {target.Floor}"),
+            GoldPrimary);
         floorPill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         titleRow.AddChild(floorPill);
         heroLeft.AddChild(titleRow);
 
         HBoxContainer metaRow = new HBoxContainer();
         metaRow.AddThemeConstantOverride("separation", 8);
-        metaRow.AddChild(MakeBadgePill(target.IsMultiplayer ? "多人联机" : "单人模式", AccentBlue));
-        metaRow.AddChild(MakeBadgePill(target.HasModdedContent ? "含模组" : "原版", target.HasModdedContent ? AccentAmber : WinGreen));
-        metaRow.AddChild(MakeBadgePill(target.SourceTag == "recorded" ? "本模组实时记录" : "游戏历史存档", TextSub));
+        metaRow.AddChild(MakeBadgePill(T(target.IsMultiplayer ? "多人联机" : "单人模式", target.IsMultiplayer ? "Co-op" : "Solo"), AccentBlue));
+        metaRow.AddChild(MakeBadgePill(T(target.HasModdedContent ? "含模组" : "原版", target.HasModdedContent ? "Modded" : "Vanilla"), target.HasModdedContent ? AccentAmber : WinGreen));
+        metaRow.AddChild(MakeBadgePill(T(target.SourceTag == "recorded" ? "本模组实时记录" : "游戏历史存档", target.SourceTag == "recorded" ? "Live Recorded" : "Game History"), TextSub));
         string killedBy = NameResolver.EncounterOrMonsterName(target.KilledBy);
         if (!string.IsNullOrEmpty(killedBy))
         {
-            metaRow.AddChild(MakeBadgePill($"死于: {killedBy}", LossRed, strong: true));
+            metaRow.AddChild(MakeBadgePill(T($"死于: {killedBy}", $"Slain by: {killedBy}"), LossRed, strong: true));
         }
         heroLeft.AddChild(metaRow);
 
         VBoxContainer heroRight = new VBoxContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
         heroRight.AddThemeConstantOverride("separation", 4);
-        Label dmgHdr = MakeLabel(target.HasCombatStats ? "团队总伤害" : "对局时间", 12, TextSub);
+        Label dmgHdr = MakeLabel(T(target.HasCombatStats ? "团队总伤害" : "对局时间", target.HasCombatStats ? "Team Total Damage" : "Run Date"), 12, TextSub);
         dmgHdr.HorizontalAlignment = HorizontalAlignment.Right;
         heroRight.AddChild(dmgHdr);
         Label dmgBig = MakeLabel(
@@ -775,7 +872,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         heroRight.AddChild(dmgBig);
         if (target.HasCombatStats)
         {
-            Label timeLbl = MakeLabel($"开始于 {ShortDate(target.StartedAt)}", 11, TextMuted);
+            Label timeLbl = MakeLabel(T($"开始于 {ShortDate(target.StartedAt)}", $"Started {ShortDate(target.StartedAt)}"), 11, TextMuted);
             timeLbl.HorizontalAlignment = HorizontalAlignment.Right;
             heroRight.AddChild(timeLbl);
         }
@@ -816,22 +913,25 @@ internal sealed class AnalyticsOverlay : IDisposable
             pHead.AddThemeConstantOverride("separation", 8);
             if (isCarry && target.IsMultiplayer)
             {
-                pHead.AddChild(MakeBadgePill("全场凯瑞", GoldBright, strong: true));
+                pHead.AddChild(MakeBadgePill(T("全场凯瑞", "MVP / Carry"), GoldBright, strong: true));
             }
             else if (target.IsMultiplayer)
             {
                 pHead.AddChild(MakeBadgePill($"#{idx + 1}", TextSub));
             }
-            string meTag = p.IsMe && target.IsMultiplayer ? " (我)" : "";
-            pHead.AddChild(MakeLabel($"{p.PlayerName}{meTag}", 17, isCarry ? GoldBright : TextLight, bold: true));
+            string meTag = p.IsMe && target.IsMultiplayer ? T(" (我)", " (You)") : "";
+            pHead.AddChild(MakeLabel($"{DisplayPlayerName(p)}{meTag}", 17, isCarry ? GoldBright : TextLight, bold: true));
             pHead.AddChild(MakeBadgePill(NameResolver.CharName(p.Character), charAccent));
             if (p.Deaths > 0)
             {
-                pHead.AddChild(MakeBadgePill($"倒地 ×{p.Deaths}", LossRed));
+                pHead.AddChild(MakeBadgePill(T($"倒地 ×{p.Deaths}", $"Down ×{p.Deaths}"), LossRed));
             }
             Control pSpacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             pHead.AddChild(pSpacer);
-            pHead.AddChild(MakeLabel($"生命 {p.FinalHp}/{p.FinalMaxHp} · {p.Deck.Count}牌 · {p.Relics.Count}遗物", 12, TextSub));
+            pHead.AddChild(MakeLabel(
+                T($"生命 {p.FinalHp}/{p.FinalMaxHp} · {p.Deck.Count}牌 · {p.Relics.Count}遗物",
+                  $"HP {p.FinalHp}/{p.FinalMaxHp} · {p.Deck.Count} cards · {p.Relics.Count} relics"),
+                12, TextSub));
             pv.AddChild(pHead);
 
             if (target.HasCombatStats)
@@ -840,7 +940,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                 VBoxContainer dmgWrap = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                 dmgWrap.AddThemeConstantOverride("separation", 5);
                 HBoxContainer dmgLabels = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                dmgLabels.AddChild(MakeLabel("总伤害贡献", 12, TextSub));
+                dmgLabels.AddChild(MakeLabel(T("总伤害贡献", "Damage Dealt"), 12, TextSub));
                 Control dSpacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                 dmgLabels.AddChild(dSpacer);
                 dmgLabels.AddChild(MakeLabel($"{p.TotalDamage:N0} ({dmgShare:0.0}%)", 14, GoldBright, bold: true));
@@ -856,21 +956,34 @@ internal sealed class AnalyticsOverlay : IDisposable
                 };
                 tileGrid.AddThemeConstantOverride("h_separation", 8);
                 tileGrid.AddThemeConstantOverride("v_separation", 8);
-                tileGrid.AddChild(MakeStatTile("总格挡", $"{p.BlockGenerated:N0}", AccentBlue));
-                tileGrid.AddChild(MakeStatTile("承伤", $"{p.DamageTaken:N0}", p.DamageTaken > 0 ? LossRed : TextLight));
-                tileGrid.AddChild(MakeStatTile("治疗", $"{p.HpHealed:N0}", WinGreen));
-                tileGrid.AddChild(MakeStatTile("击杀 / 破盾", $"{p.Kills} / {p.BlockBrokenDamage:N0}", TextLight));
-                tileGrid.AddChild(MakeStatTile("单回合峰值", $"{p.MaxTurnDamage:N0}", GoldPrimary));
-                tileGrid.AddChild(MakeStatTile("出牌总数", $"{p.CardsPlayed:N0}", TextLight, $"攻{p.AttacksPlayed} 技{p.SkillsPlayed} 能{p.PowersPlayed}"));
-                tileGrid.AddChild(MakeStatTile("施加负面", $"{p.DebuffsApplied:N0} 层", AccentPurple));
-                tileGrid.AddChild(MakeStatTile("金币收支", $"+{p.GoldGained} / -{p.GoldSpent}", AccentAmber, $"耗能 {p.EnergySpent} · 药水 {p.PotionsUsed}"));
+                tileGrid.AddChild(MakeStatTile(T("总格挡", "Block"), $"{p.BlockGenerated:N0}", AccentBlue));
+                tileGrid.AddChild(MakeStatTile(T("承伤", "Dmg Taken"), $"{p.DamageTaken:N0}", p.DamageTaken > 0 ? LossRed : TextLight));
+                tileGrid.AddChild(MakeStatTile(T("治疗", "Healed"), $"{p.HpHealed:N0}", WinGreen));
+                tileGrid.AddChild(MakeStatTile(T("击杀 / 破盾", "Kills / Brk"), $"{p.Kills} / {p.BlockBrokenDamage:N0}", TextLight));
+                tileGrid.AddChild(MakeStatTile(T("单回合峰值", "Max Turn"), $"{p.MaxTurnDamage:N0}", GoldPrimary));
+                tileGrid.AddChild(MakeStatTile(
+                    T("出牌总数", "Cards Played"),
+                    $"{p.CardsPlayed:N0}",
+                    TextLight,
+                    T($"攻{p.AttacksPlayed} 技{p.SkillsPlayed} 能{p.PowersPlayed}",
+                      $"A:{p.AttacksPlayed} S:{p.SkillsPlayed} P:{p.PowersPlayed}")));
+                tileGrid.AddChild(MakeStatTile(T("施加负面", "Debuffs"), T($"{p.DebuffsApplied:N0} 层", $"{p.DebuffsApplied:N0}"), AccentPurple));
+                tileGrid.AddChild(MakeStatTile(
+                    T("金币收支", "Gold +/-"),
+                    $"+{p.GoldGained} / -{p.GoldSpent}",
+                    AccentAmber,
+                    T($"耗能 {p.EnergySpent} · 药水 {p.PotionsUsed}",
+                      $"Energy {p.EnergySpent} · Potions {p.PotionsUsed}")));
                 pv.AddChild(tileGrid);
 
                 if (target.IsMultiplayer && (p.BlockGivenToTeammates > 0 || p.BuffsGivenToTeammates > 0))
                 {
                     HBoxContainer coopRow = new HBoxContainer();
                     coopRow.AddThemeConstantOverride("separation", 8);
-                    coopRow.AddChild(MakeBadgePill($"支援队友: 格挡 +{p.BlockGivenToTeammates} · 增益 +{p.BuffsGivenToTeammates}", WinGreen, strong: true));
+                    coopRow.AddChild(MakeBadgePill(
+                        T($"支援队友: 格挡 +{p.BlockGivenToTeammates} · 增益 +{p.BuffsGivenToTeammates}",
+                          $"Team Support: Block +{p.BlockGivenToTeammates} · Buffs +{p.BuffsGivenToTeammates}"),
+                        WinGreen, strong: true));
                     pv.AddChild(coopRow);
                 }
             }
@@ -878,18 +991,21 @@ internal sealed class AnalyticsOverlay : IDisposable
             {
                 GridContainer basicGrid = new GridContainer { Columns = 3, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                 basicGrid.AddThemeConstantOverride("h_separation", 8);
-                basicGrid.AddChild(MakeStatTile("承伤", $"{p.DamageTaken:N0}", LossRed));
-                basicGrid.AddChild(MakeStatTile("治疗", $"{p.HpHealed:N0}", WinGreen));
-                basicGrid.AddChild(MakeStatTile("金币收支", $"+{p.GoldGained} / -{p.GoldSpent}", AccentAmber));
+                basicGrid.AddChild(MakeStatTile(T("承伤", "Dmg Taken"), $"{p.DamageTaken:N0}", LossRed));
+                basicGrid.AddChild(MakeStatTile(T("治疗", "Healed"), $"{p.HpHealed:N0}", WinGreen));
+                basicGrid.AddChild(MakeStatTile(T("金币收支", "Gold +/-"), $"+{p.GoldGained} / -{p.GoldSpent}", AccentAmber));
                 pv.AddChild(basicGrid);
-                pv.AddChild(MakeLabel("注：游戏原生历史存档仅含宏观统计，不含逐卡战斗伤害明细。", 12, TextMuted, wrap: true));
+                pv.AddChild(MakeLabel(
+                    T("注：游戏原生历史存档仅含宏观统计，不含逐卡战斗伤害明细。",
+                      "Note: Native game history saves contain macro stats only (per-card combat breakdowns are recorded in live runs)."),
+                    12, TextMuted, wrap: true));
             }
 
             // Top-5 Damage Sources
             if (p.DamageBySource.Count > 0)
             {
                 pv.AddChild(MakeDivider());
-                pv.AddChild(MakeSectionHeader("伤害来源前5", $"占总伤害比例", AccentBlue));
+                pv.AddChild(MakeSectionHeader(T("伤害来源前5", "Top 5 Damage Sources"), T("占总伤害比例", "Share of total damage"), AccentBlue));
                 foreach (var kv in p.DamageBySource.OrderByDescending(x => x.Value).Take(5))
                 {
                     double spct = p.TotalDamage > 0 ? (double)kv.Value / p.TotalDamage : 0.0;
@@ -921,7 +1037,7 @@ internal sealed class AnalyticsOverlay : IDisposable
             VBoxContainer awBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             awBox.AddThemeConstantOverride("separation", 10);
             awCard.AddChild(awBox);
-            awBox.AddChild(MakeSectionHeader("本局称号榜", $"共 {target.Awards.Count} 项", GoldPrimary));
+            awBox.AddChild(MakeSectionHeader(T("本局称号榜", "Run Awards"), T($"共 {target.Awards.Count} 项", $"{target.Awards.Count} awards"), GoldPrimary));
 
             GridContainer grid = new GridContainer { Columns = 3, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             grid.AddThemeConstantOverride("h_separation", 10);
@@ -935,9 +1051,10 @@ internal sealed class AnalyticsOverlay : IDisposable
                 VBoxContainer bv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                 bv.AddThemeConstantOverride("separation", 3);
                 badge.AddChild(bv);
-                bv.AddChild(MakeLabel(aw.TitleZh, 14, awColor, bold: true));
-                bv.AddChild(MakeLabel(aw.ValueText, 15, TextLight, bold: true));
-                bv.AddChild(MakeLabel($"{aw.WinnerName} · {NameResolver.CharName(aw.WinnerCharacter)}", 12, TextSub));
+                string awTitle = T(aw.TitleZh, string.IsNullOrWhiteSpace(aw.TitleEn) ? aw.TitleZh : aw.TitleEn);
+                bv.AddChild(MakeLabel(awTitle, 14, awColor, bold: true));
+                bv.AddChild(MakeLabel(AwardValueText(aw), 15, TextLight, bold: true));
+                bv.AddChild(MakeLabel($"{DisplayPlayerNameText(aw.WinnerName, false, aw.WinnerCharacter)} · {NameResolver.CharName(aw.WinnerCharacter)}", 12, TextSub));
                 grid.AddChild(badge);
             }
             _contentBox.AddChild(awCard);
@@ -950,7 +1067,8 @@ internal sealed class AnalyticsOverlay : IDisposable
             VBoxContainer fBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             fBox.AddThemeConstantOverride("separation", 8);
             fCard.AddChild(fBox);
-            fBox.AddChild(MakeSectionHeader("战斗伤害时间线", $"最近 {Math.Min(18, target.Fights.Count)} 场", AccentBlue));
+            int shownFights = Math.Min(18, target.Fights.Count);
+            fBox.AddChild(MakeSectionHeader(T("战斗伤害时间线", "Combat Damage Timeline"), T($"最近 {shownFights} 场", $"Last {shownFights} fights"), AccentBlue));
 
             int fIdx = 0;
             foreach (FightRecord fr in target.Fights.TakeLast(18))
@@ -963,7 +1081,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                 row.AddThemeConstantOverride("separation", 10);
                 rowPanel.AddChild(row);
 
-                Label fl = MakeLabel($"第{fr.Floor}层", 12, GoldPrimary, bold: true);
+                Label fl = MakeLabel(T($"第{fr.Floor}层", $"F{fr.Floor}"), 12, GoldPrimary, bold: true);
                 fl.CustomMinimumSize = new Vector2(54, 0);
                 row.AddChild(fl);
 
@@ -971,17 +1089,19 @@ internal sealed class AnalyticsOverlay : IDisposable
                 row.AddChild(MakeBadgePill(NameResolver.RoomName(fr.RoomType), roomCol));
 
                 string encName = NameResolver.EncounterOrMonsterName(fr.Encounter);
-                Label encLbl = MakeLabel(string.IsNullOrEmpty(encName) ? "未知遭遇" : encName, 13, TextLight);
+                Label encLbl = MakeLabel(string.IsNullOrEmpty(encName) ? T("未知遭遇", "Unknown Encounter") : encName, 13, TextLight);
                 encLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
                 row.AddChild(encLbl);
 
-                row.AddChild(MakeLabel($"{fr.Turns} 回合", 12, TextMuted));
+                row.AddChild(MakeLabel(T($"{fr.Turns} 回合", $"{fr.Turns}T"), 12, TextMuted));
 
                 string parts = string.Join("  |  ", ranked.Select(p =>
                 {
                     fr.DamageByPlayer.TryGetValue(p.Seat, out int d);
                     fr.DamageTakenByPlayer.TryGetValue(p.Seat, out int dt);
-                    return ranked.Count > 1 ? $"{p.PlayerName} 伤{d}/承{dt}" : $"输出 {d:N0} · 承伤 {dt:N0}";
+                    return ranked.Count > 1
+                        ? T($"{DisplayPlayerName(p)} 伤{d}/承{dt}", $"{DisplayPlayerName(p)} D:{d}/T:{dt}")
+                        : T($"输出 {d:N0} · 承伤 {dt:N0}", $"Dmg {d:N0} · Taken {dt:N0}");
                 }));
                 row.AddChild(MakeLabel(parts, 12, TextSub));
                 fBox.AddChild(rowPanel);
@@ -994,15 +1114,15 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer dBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         dBox.AddThemeConstantOverride("separation", 10);
         dCard.AddChild(dBox);
-        dBox.AddChild(MakeSectionHeader("最终卡组与单卡伤害", "按累计伤害排序", GoldPrimary));
+        dBox.AddChild(MakeSectionHeader(T("最终卡组与单卡伤害", "Final Deck & Card Damage"), T("按累计伤害排序", "Sorted by total damage"), GoldPrimary));
 
         foreach (PlayerRunStats p in ranked)
         {
             HBoxContainer ph = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             ph.AddThemeConstantOverride("separation", 8);
-            ph.AddChild(MakeLabel(p.PlayerName, 14, TextLight, bold: true));
+            ph.AddChild(MakeLabel(DisplayPlayerName(p), 14, TextLight, bold: true));
             ph.AddChild(MakeBadgePill(NameResolver.CharName(p.Character), CharacterAccent(p.Character)));
-            ph.AddChild(MakeLabel($"共 {p.Deck.Count} 张", 12, TextSub));
+            ph.AddChild(MakeLabel(T($"共 {p.Deck.Count} 张", $"{p.Deck.Count} cards"), 12, TextSub));
             dBox.AddChild(ph);
 
             HFlowContainer chipFlow = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -1034,7 +1154,7 @@ internal sealed class AnalyticsOverlay : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Tab 2: 总览与胜率 (Overview)
+    // Tab 2: Overview & Win Rates
     // ------------------------------------------------------------------
 
     private void RenderOverviewTab(AggregatedReport r)
@@ -1042,7 +1162,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         if (r.FilteredRunsCount == 0)
         {
             PanelContainer empty = MakeCard(accentLeft: AccentAmber);
-            empty.AddChild(MakeLabel("当前筛选条件下暂无对局数据，可尝试切换顶部「仅看原版 / 包含模组局」或模式筛选。", 15, TextSub, wrap: true));
+            empty.AddChild(MakeLabel(
+                T("当前筛选条件下暂无对局数据，可尝试切换顶部「仅看原版 / 包含模组局」或模式筛选。",
+                  "No runs match the current filters. Try toggling 'Vanilla Only / Include Modded' or Mode in the header."),
+                15, TextSub, wrap: true));
             _contentBox!.AddChild(empty);
             return;
         }
@@ -1052,23 +1175,23 @@ internal sealed class AnalyticsOverlay : IDisposable
         kpiRow.AddThemeConstantOverride("separation", 12);
         _contentBox!.AddChild(kpiRow);
 
-        kpiRow.AddChild(MakeKpiCard("总胜率", FormatPct(r.Wins, r.FinishedRuns), $"{r.Wins} 胜 / {r.FinishedRuns} 完赛局", GoldBright));
-        kpiRow.AddChild(MakeKpiCard("单人胜率", FormatPct(r.SoloWins, r.SoloFinished), $"{r.SoloWins} 胜 / {r.SoloFinished} 完赛局", WinGreen));
-        kpiRow.AddChild(MakeKpiCard("联机胜率", FormatPct(r.CoopWins, r.CoopFinished), $"{r.CoopWins} 胜 / {r.CoopFinished} 完赛局", AccentBlue));
-        kpiRow.AddChild(MakeKpiCard("平均层数 / 牌组", $"{r.AvgFloor:0.0} 层", $"平均卡组 {r.AvgDeckSize:0.0} 张", AccentPurple));
+        kpiRow.AddChild(MakeKpiCard(T("总胜率", "Overall Win Rate"), FormatPct(r.Wins, r.FinishedRuns), T($"{r.Wins} 胜 / {r.FinishedRuns} 完赛局", $"{r.Wins} W / {r.FinishedRuns} finished"), GoldBright));
+        kpiRow.AddChild(MakeKpiCard(T("单人胜率", "Solo Win Rate"), FormatPct(r.SoloWins, r.SoloFinished), T($"{r.SoloWins} 胜 / {r.SoloFinished} 完赛局", $"{r.SoloWins} W / {r.SoloFinished} finished"), WinGreen));
+        kpiRow.AddChild(MakeKpiCard(T("联机胜率", "Co-op Win Rate"), FormatPct(r.CoopWins, r.CoopFinished), T($"{r.CoopWins} 胜 / {r.CoopFinished} 完赛局", $"{r.CoopWins} W / {r.CoopFinished} finished"), AccentBlue));
+        kpiRow.AddChild(MakeKpiCard(T("平均层数 / 牌组", "Avg Floor / Deck"), T($"{r.AvgFloor:0.0} 层", $"Floor {r.AvgFloor:0.0}"), T($"平均卡组 {r.AvgDeckSize:0.0} 张", $"Avg deck {r.AvgDeckSize:0.0} cards"), AccentPurple));
 
         // Character Winrates Table
         PanelContainer charCard = MakeCard();
         VBoxContainer charBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         charBox.AddThemeConstantOverride("separation", 8);
         charCard.AddChild(charBox);
-        charBox.AddChild(MakeSectionHeader("分角色胜率统计", $"共 {r.CharacterStats.Count} 位角色", GoldPrimary));
+        charBox.AddChild(MakeSectionHeader(T("分角色胜率统计", "Win Rate by Character"), T($"共 {r.CharacterStats.Count} 位角色", $"{r.CharacterStats.Count} characters"), GoldPrimary));
 
         HBoxContainer chHead = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         chHead.AddThemeConstantOverride("separation", 12);
-        Label hChar = MakeLabel("角色", 12, TextMuted); hChar.CustomMinimumSize = new Vector2(180, 0); chHead.AddChild(hChar);
-        Label hRec = MakeLabel("战绩明细", 12, TextMuted); hRec.CustomMinimumSize = new Vector2(360, 0); chHead.AddChild(hRec);
-        Label hRate = MakeLabel("胜率", 12, TextMuted); hRate.CustomMinimumSize = new Vector2(72, 0); hRate.HorizontalAlignment = HorizontalAlignment.Right; chHead.AddChild(hRate);
+        Label hChar = MakeLabel(T("角色", "Character"), 12, TextMuted); hChar.CustomMinimumSize = new Vector2(180, 0); chHead.AddChild(hChar);
+        Label hRec = MakeLabel(T("战绩明细", "Record"), 12, TextMuted); hRec.CustomMinimumSize = new Vector2(360, 0); chHead.AddChild(hRec);
+        Label hRate = MakeLabel(T("胜率", "Win Rate"), 12, TextMuted); hRate.CustomMinimumSize = new Vector2(72, 0); hRate.HorizontalAlignment = HorizontalAlignment.Right; chHead.AddChild(hRate);
         Control hSp = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill }; chHead.AddChild(hSp);
         charBox.AddChild(chHead);
         charBox.AddChild(MakeDivider());
@@ -1093,7 +1216,10 @@ internal sealed class AnalyticsOverlay : IDisposable
             nameWrap.AddChild(MakeLabel(NameResolver.CharName(cr.Character), 14, TextLight, bold: true));
             row.AddChild(nameWrap);
 
-            Label cntLbl = MakeLabel($"总 {cr.Total} 局 · 完赛 {cr.Finished} · 胜 {cr.Wins} · 均层 {cr.AvgFloor:0.0}", 13, TextSub);
+            Label cntLbl = MakeLabel(
+                T($"总 {cr.Total} 局 · 完赛 {cr.Finished} · 胜 {cr.Wins} · 均层 {cr.AvgFloor:0.0}",
+                  $"{cr.Total} runs · {cr.Finished} done · {cr.Wins} W · Avg Fl {cr.AvgFloor:0.0}"),
+                13, TextSub);
             cntLbl.CustomMinimumSize = new Vector2(360, 0);
             row.AddChild(cntLbl);
 
@@ -1120,13 +1246,13 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer ascBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         ascBox.AddThemeConstantOverride("separation", 7);
         ascCard.AddChild(ascBox);
-        ascBox.AddChild(MakeSectionHeader("分进阶胜率", "从高到低 / 进阶分布", AccentBlue));
+        ascBox.AddChild(MakeSectionHeader(T("分进阶胜率", "Win Rate by Ascension"), T("从高到低 / 进阶分布", "Highest to lowest"), AccentBlue));
         foreach (AscensionStatRow ar in r.AscensionStats)
         {
             double wr = ar.Finished > 0 ? (double)ar.Wins / ar.Finished : 0.0;
             HBoxContainer aRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             aRow.AddThemeConstantOverride("separation", 10);
-            Label aLbl = MakeLabel($"进阶 {ar.Ascension}", 13, TextLight, bold: true);
+            Label aLbl = MakeLabel(T($"进阶 {ar.Ascension}", $"A{ar.Ascension}"), 13, TextLight, bold: true);
             aLbl.CustomMinimumSize = new Vector2(68, 0);
             aRow.AddChild(aLbl);
 
@@ -1147,10 +1273,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer mateBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         mateBox.AddThemeConstantOverride("separation", 7);
         mateCard.AddChild(mateBox);
-        mateBox.AddChild(MakeSectionHeader("联机队友战绩榜", "按同队场次排序", GoldPrimary));
+        mateBox.AddChild(MakeSectionHeader(T("联机队友战绩榜", "Co-op Teammates"), T("按同队场次排序", "By shared runs"), GoldPrimary));
         if (r.TeammateStats.Count == 0)
         {
-            mateBox.AddChild(MakeLabel("暂无联机队友记录", 13, TextMuted));
+            mateBox.AddChild(MakeLabel(T("暂无联机队友记录", "No co-op teammate runs yet"), 13, TextMuted));
         }
         else
         {
@@ -1161,7 +1287,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                 HBoxContainer mRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                 mRow.AddThemeConstantOverride("separation", 8);
                 mRow.AddChild(MakeBadgePill($"#{rank++}", rank <= 2 ? GoldBright : TextSub));
-                Label mName = MakeLabel(tm.PlayerName, 13, TextLight, bold: true);
+                Label mName = MakeLabel(DisplayPlayerNameText(tm.PlayerName), 13, TextLight, bold: true);
                 mName.CustomMinimumSize = new Vector2(120, 0);
                 mRow.AddChild(mName);
 
@@ -1170,14 +1296,14 @@ internal sealed class AnalyticsOverlay : IDisposable
                 mBar.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
                 mRow.AddChild(mBar);
 
-                Label mStat = MakeLabel($"{tm.Runs} 局 · {FormatPct(tm.Wins, tm.Finished)}", 12, TextSub);
+                Label mStat = MakeLabel(T($"{tm.Runs} 局 · {FormatPct(tm.Wins, tm.Finished)}", $"{tm.Runs}R · {FormatPct(tm.Wins, tm.Finished)}"), 12, TextSub);
                 mStat.CustomMinimumSize = new Vector2(100, 0);
                 mStat.HorizontalAlignment = HorizontalAlignment.Right;
                 mRow.AddChild(mStat);
 
                 if (tm.Carries > 0)
                 {
-                    mRow.AddChild(MakeBadgePill($"凯瑞 {tm.Carries}", GoldPrimary));
+                    mRow.AddChild(MakeBadgePill(T($"凯瑞 {tm.Carries}", $"MVP {tm.Carries}"), GoldPrimary));
                 }
                 mateBox.AddChild(mRow);
             }
@@ -1186,7 +1312,7 @@ internal sealed class AnalyticsOverlay : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Tab 3: 卡牌抓取率 (Card Pick Rates)
+    // Tab 3: Card Pick Rates
     // ------------------------------------------------------------------
 
     private void RenderCardPicksTab(AggregatedReport r)
@@ -1202,17 +1328,17 @@ internal sealed class AnalyticsOverlay : IDisposable
         Panel stick = MakeAccentStick(4, 16, GoldPrimary);
         stick.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         topBar.AddChild(stick);
-        topBar.AddChild(MakeLabel("角色筛选", 14, TextLight, bold: true));
+        topBar.AddChild(MakeLabel(T("角色筛选", "Character Filter"), 14, TextLight, bold: true));
 
         Control spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         topBar.AddChild(spacer);
 
         Button scopeBtn = MakeHeaderButton(
-            "分类: " + (_cardScopeMode switch
+            T("分类: ", "Pool: ") + (_cardScopeMode switch
             {
-                1 => "仅看本职业",
-                2 => "仅看其他牌",
-                _ => "两类分看",
+                1 => T("仅看本职业", "Class Only"),
+                2 => T("仅看其他牌", "Other Only"),
+                _ => T("两类分看", "Split View"),
             }),
             () =>
             {
@@ -1222,11 +1348,11 @@ internal sealed class AnalyticsOverlay : IDisposable
         topBar.AddChild(scopeBtn);
 
         Button sortBtn = MakeHeaderButton(
-            "排序: " + (_filter.CardSort switch
+            T("排序: ", "Sort: ") + (_filter.CardSort switch
             {
-                CardSortMode.PickRateDesc => "抓取率 ↓",
-                CardSortMode.PickRateAsc => "抓取率 ↑",
-                _ => "出现次数 ↓",
+                CardSortMode.PickRateDesc => T("抓取率 ↓", "Pick Rate ↓"),
+                CardSortMode.PickRateAsc => T("抓取率 ↑", "Pick Rate ↑"),
+                _ => T("出现次数 ↓", "Offered ↓"),
             }),
             () =>
             {
@@ -1240,7 +1366,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         charFlow.AddThemeConstantOverride("h_separation", 8);
         charFlow.AddThemeConstantOverride("v_separation", 6);
 
-        charFlow.AddChild(MakeFilterChip("全部角色", GoldPrimary, _filter.Character == "ALL", () =>
+        charFlow.AddChild(MakeFilterChip(T("全部角色", "All Characters"), GoldPrimary, _filter.Character == "ALL", () =>
         {
             _filter.Character = "ALL";
             Render();
@@ -1280,22 +1406,22 @@ internal sealed class AnalyticsOverlay : IDisposable
 
         GridContainer cTiles = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         cTiles.AddThemeConstantOverride("h_separation", 10);
-        cTiles.AddChild(MakeStatTile("选牌决策总次数", $"{r.CardChoiceEvents:N0}", GoldBright));
-        cTiles.AddChild(MakeStatTile("跳过选牌次数", $"{r.CardSkippedEvents:N0}", AccentBlue));
-        cTiles.AddChild(MakeStatTile("总跳牌率", FormatPct(r.CardSkippedEvents, r.CardChoiceEvents), WinGreen));
+        cTiles.AddChild(MakeStatTile(T("选牌决策总次数", "Card Reward Picks"), $"{r.CardChoiceEvents:N0}", GoldBright));
+        cTiles.AddChild(MakeStatTile(T("跳过选牌次数", "Skipped"), $"{r.CardSkippedEvents:N0}", AccentBlue));
+        cTiles.AddChild(MakeStatTile(T("总跳牌率", "Skip Rate"), FormatPct(r.CardSkippedEvents, r.CardChoiceEvents), WinGreen));
         cTiles.AddChild(MakeStatTile(
-            allChars ? "职业 / 非职业牌" : "本职业 / 其他牌",
+            allChars ? T("职业 / 非职业牌", "Class / Non-Class") : T("本职业 / 其他牌", "Class / Other"),
             $"{primaryCards.Count} / {otherCards.Count}",
             GoldPrimary,
-            $"共 {r.CardStats.Count} 张"));
+            T($"共 {r.CardStats.Count} 张", $"{r.CardStats.Count} cards total")));
         sv.AddChild(cTiles);
 
         if (r.TopUpgradedCards.Count > 0)
         {
             HBoxContainer upRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             upRow.AddThemeConstantOverride("separation", 10);
-            Label upLbl = MakeLabel("最常升级前8", 13, AccentAmber, bold: true);
-            upLbl.CustomMinimumSize = new Vector2(96, 0);
+            Label upLbl = MakeLabel(T("最常升级前8", "Top Upgraded"), 13, AccentAmber, bold: true);
+            upLbl.CustomMinimumSize = new Vector2(104, 0);
             upLbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             upRow.AddChild(upLbl);
 
@@ -1313,8 +1439,8 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             HBoxContainer rmRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             rmRow.AddThemeConstantOverride("separation", 10);
-            Label rmLbl = MakeLabel("最常移除前8", 13, LossRed, bold: true);
-            rmLbl.CustomMinimumSize = new Vector2(96, 0);
+            Label rmLbl = MakeLabel(T("最常移除前8", "Top Removed"), 13, LossRed, bold: true);
+            rmLbl.CustomMinimumSize = new Vector2(104, 0);
             rmLbl.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
             rmRow.AddChild(rmLbl);
 
@@ -1331,12 +1457,12 @@ internal sealed class AnalyticsOverlay : IDisposable
         _contentBox.AddChild(summaryCard);
 
         string primaryTitle = allChars
-            ? "各职业专属卡牌"
-            : $"{NameResolver.CharName(_filter.Character)} · 本职业卡牌";
+            ? T("各职业专属卡牌", "Character Class Cards")
+            : T($"{NameResolver.CharName(_filter.Character)} · 本职业卡牌", $"{NameResolver.CharName(_filter.Character)} · Class Cards");
         Color primaryAccent = allChars ? AccentBlue : CharacterAccent(_filter.Character);
         string otherTitle = allChars
-            ? "无色 / 事件 / 其他卡牌"
-            : "其他卡牌（无色 / 跨职业 / 特殊）";
+            ? T("无色 / 事件 / 其他卡牌", "Colorless / Event / Special Cards")
+            : T("其他卡牌（无色 / 跨职业 / 特殊）", "Other Cards (Colorless / Cross-Class / Special)");
 
         if (_cardScopeMode is 0 or 1)
         {
@@ -1360,31 +1486,31 @@ internal sealed class AnalyticsOverlay : IDisposable
         tv.AddThemeConstantOverride("separation", 6);
         tblCard.AddChild(tv);
         string sub = cards.Count > maxRows
-            ? $"共 {cards.Count} 张牌 · 显示前 {maxRows} 项"
-            : $"共 {cards.Count} 张牌";
+            ? T($"共 {cards.Count} 张牌 · 显示前 {maxRows} 项", $"{cards.Count} cards · top {maxRows}")
+            : T($"共 {cards.Count} 张牌", $"{cards.Count} cards");
         tv.AddChild(MakeSectionHeader(title, sub, accent));
 
         if (cards.Count == 0)
         {
-            tv.AddChild(MakeLabel("暂无此类选牌记录", 13, TextMuted));
+            tv.AddChild(MakeLabel(T("暂无此类选牌记录", "No card picks recorded in this category"), 13, TextMuted));
         }
         else
         {
             HBoxContainer tHead = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
             tHead.AddThemeConstantOverride("separation", 10);
-            Label h1 = MakeLabel("卡牌名称", 12, TextMuted);
+            Label h1 = MakeLabel(T("卡牌名称", "Card"), 12, TextMuted);
             h1.CustomMinimumSize = new Vector2(showOriginBadge ? 190 : 240, 0);
             tHead.AddChild(h1);
             if (showOriginBadge)
             {
-                Label ho = MakeLabel("来源", 12, TextMuted);
-                ho.CustomMinimumSize = new Vector2(96, 0);
+                Label ho = MakeLabel(T("来源", "Origin"), 12, TextMuted);
+                ho.CustomMinimumSize = new Vector2(104, 0);
                 tHead.AddChild(ho);
             }
-            Label h2 = MakeLabel("抓取 / 出现", 12, TextMuted);
+            Label h2 = MakeLabel(T("抓取 / 出现", "Picked / Off."), 12, TextMuted);
             h2.CustomMinimumSize = new Vector2(105, 0);
             tHead.AddChild(h2);
-            Label h3 = MakeLabel("抓取率", 12, TextMuted);
+            Label h3 = MakeLabel(T("抓取率", "Pick Rate"), 12, TextMuted);
             h3.CustomMinimumSize = new Vector2(72, 0);
             h3.HorizontalAlignment = HorizontalAlignment.Right;
             tHead.AddChild(h3);
@@ -1420,7 +1546,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                         "CURSE" or "STATUS" => LossRed,
                         _ => TextMuted,
                     };
-                    HBoxContainer origWrap = new HBoxContainer { CustomMinimumSize = new Vector2(96, 0) };
+                    HBoxContainer origWrap = new HBoxContainer { CustomMinimumSize = new Vector2(104, 0) };
                     PanelContainer pill = MakeBadgePill(origin.Label, origCol);
                     pill.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
                     origWrap.AddChild(pill);
@@ -1447,7 +1573,7 @@ internal sealed class AnalyticsOverlay : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Tab 4: 打法与运营 (Playstyle)
+    // Tab 4: Playstyle & Macro Habits
     // ------------------------------------------------------------------
 
     private void RenderPlaystyleTab(AggregatedReport r)
@@ -1462,19 +1588,22 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer rv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         rv.AddThemeConstantOverride("separation", 10);
         restCard.AddChild(rv);
-        rv.AddChild(MakeSectionHeader("火堆选择习惯", $"休息平均血线 {r.AvgHealHpPct:0.0}%", AccentAmber));
+        rv.AddChild(MakeSectionHeader(
+            T("火堆选择习惯", "Campfire Habits"),
+            T($"休息平均血线 {r.AvgHealHpPct:0.0}%", $"Avg Rest HP {r.AvgHealHpPct:0.0}%"),
+            AccentAmber));
         int totalRest = r.RestSmithCount + r.RestHealCount + r.RestOtherCount;
         if (totalRest == 0)
         {
-            rv.AddChild(MakeLabel("暂无火堆记录", 13, TextMuted));
+            rv.AddChild(MakeLabel(T("暂无火堆记录", "No campfire choices recorded"), 13, TextMuted));
         }
         else
         {
-            rv.AddChild(MakeLabeledBarRow("锻造 (升级)", $"{r.RestSmithCount} 次 ({FormatPct(r.RestSmithCount, totalRest)})", (double)r.RestSmithCount / totalRest, GoldBright));
-            rv.AddChild(MakeLabeledBarRow("休息 (回血)", $"{r.RestHealCount} 次 ({FormatPct(r.RestHealCount, totalRest)})", (double)r.RestHealCount / totalRest, WinGreen));
+            rv.AddChild(MakeLabeledBarRow(T("锻造 (升级)", "Smith (Upgrade)"), T($"{r.RestSmithCount} 次 ({FormatPct(r.RestSmithCount, totalRest)})", $"{r.RestSmithCount} ({FormatPct(r.RestSmithCount, totalRest)})"), (double)r.RestSmithCount / totalRest, GoldBright));
+            rv.AddChild(MakeLabeledBarRow(T("休息 (回血)", "Rest (Heal)"), T($"{r.RestHealCount} 次 ({FormatPct(r.RestHealCount, totalRest)})", $"{r.RestHealCount} ({FormatPct(r.RestHealCount, totalRest)})"), (double)r.RestHealCount / totalRest, WinGreen));
             if (r.RestOtherCount > 0)
             {
-                rv.AddChild(MakeLabeledBarRow("其他选项", $"{r.RestOtherCount} 次 ({FormatPct(r.RestOtherCount, totalRest)})", (double)r.RestOtherCount / totalRest, AccentBlue));
+                rv.AddChild(MakeLabeledBarRow(T("其他选项", "Other Options"), T($"{r.RestOtherCount} 次 ({FormatPct(r.RestOtherCount, totalRest)})", $"{r.RestOtherCount} ({FormatPct(r.RestOtherCount, totalRest)})"), (double)r.RestOtherCount / totalRest, AccentBlue));
             }
         }
         grid2x2.AddChild(restCard);
@@ -1485,10 +1614,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         mv.AddThemeConstantOverride("separation", 8);
         mapCard.AddChild(mv);
         int totalRooms = r.MapRoomCounts.Sum(x => x.Count);
-        mv.AddChild(MakeSectionHeader("地图路线倾向", $"共 {totalRooms:N0} 层记录", AccentBlue));
+        mv.AddChild(MakeSectionHeader(T("地图路线倾向", "Map Pathing"), T($"共 {totalRooms:N0} 层记录", $"{totalRooms:N0} rooms"), AccentBlue));
         if (totalRooms == 0)
         {
-            mv.AddChild(MakeLabel("暂无路线记录", 13, TextMuted));
+            mv.AddChild(MakeLabel(T("暂无路线记录", "No map rooms recorded"), 13, TextMuted));
         }
         else
         {
@@ -1496,7 +1625,7 @@ internal sealed class AnalyticsOverlay : IDisposable
             {
                 mv.AddChild(MakeLabeledBarRow(
                     NameResolver.RoomName(mr.Name),
-                    $"{mr.Count} 层 ({FormatPct(mr.Count, totalRooms)})",
+                    T($"{mr.Count} 层 ({FormatPct(mr.Count, totalRooms)})", $"{mr.Count} ({FormatPct(mr.Count, totalRooms)})"),
                     (double)mr.Count / totalRooms,
                     RoomAccent(mr.Name)));
             }
@@ -1509,10 +1638,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         shv.AddThemeConstantOverride("separation", 8);
         shopCard.AddChild(shv);
         int totalShop = r.ShopBuyCounts.Sum(x => x.Count);
-        shv.AddChild(MakeSectionHeader("商店消费结构", $"共 {totalShop:N0} 次购买", GoldPrimary));
+        shv.AddChild(MakeSectionHeader(T("商店消费结构", "Shop Spending"), T($"共 {totalShop:N0} 次购买", $"{totalShop:N0} purchases"), GoldPrimary));
         if (totalShop == 0)
         {
-            shv.AddChild(MakeLabel("暂无商店购买记录", 13, TextMuted));
+            shv.AddChild(MakeLabel(T("暂无商店购买记录", "No shop purchases recorded"), 13, TextMuted));
         }
         else
         {
@@ -1524,7 +1653,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                     : AccentBlue;
                 shv.AddChild(MakeLabeledBarRow(
                     NameResolver.ShopKindName(sb.Name),
-                    $"{sb.Count} 次 ({FormatPct(sb.Count, totalShop)})",
+                    T($"{sb.Count} 次 ({FormatPct(sb.Count, totalShop)})", $"{sb.Count} ({FormatPct(sb.Count, totalShop)})"),
                     (double)sb.Count / totalShop,
                     c));
             }
@@ -1536,16 +1665,24 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer cbv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         cbv.AddThemeConstantOverride("separation", 8);
         cbtCard.AddChild(cbv);
-        cbv.AddChild(MakeSectionHeader("战斗出牌构成与王牌单卡", r.TotalCardsPlayed > 0 ? $"统计 {r.CombatStatsRunCount} 局 · {r.TotalCardsPlayed:N0} 张" : "实时录制积累", AccentPurple));
+        cbv.AddChild(MakeSectionHeader(
+            T("战斗出牌构成与王牌单卡", "Combat Card Mix & Top Damage"),
+            r.TotalCardsPlayed > 0
+                ? T($"统计 {r.CombatStatsRunCount} 局 · {r.TotalCardsPlayed:N0} 张", $"{r.CombatStatsRunCount} runs · {r.TotalCardsPlayed:N0} cards")
+                : T("实时录制积累", "Live runs"),
+            AccentPurple));
         if (r.TotalCardsPlayed == 0)
         {
-            cbv.AddChild(MakeLabel("暂无详细战斗统计（使用本模组进行战斗后会自动记录每张牌的输出构成）。", 13, TextMuted, wrap: true));
+            cbv.AddChild(MakeLabel(
+                T("暂无详细战斗统计（使用本模组进行战斗后会自动记录每张牌的输出构成）。",
+                  "No live combat stats yet (play runs with SpireStyleRecorder enabled to track per-card combat breakdown)."),
+                13, TextMuted, wrap: true));
         }
         else
         {
-            cbv.AddChild(MakeLabeledBarRow("攻击牌", FormatPct(r.TotalAttacksPlayed, r.TotalCardsPlayed), (double)r.TotalAttacksPlayed / r.TotalCardsPlayed, LossRed));
-            cbv.AddChild(MakeLabeledBarRow("技能牌", FormatPct(r.TotalSkillsPlayed, r.TotalCardsPlayed), (double)r.TotalSkillsPlayed / r.TotalCardsPlayed, AccentBlue));
-            cbv.AddChild(MakeLabeledBarRow("能力牌", FormatPct(r.TotalPowersPlayed, r.TotalCardsPlayed), (double)r.TotalPowersPlayed / r.TotalCardsPlayed, GoldBright));
+            cbv.AddChild(MakeLabeledBarRow(T("攻击牌", "Attacks"), FormatPct(r.TotalAttacksPlayed, r.TotalCardsPlayed), (double)r.TotalAttacksPlayed / r.TotalCardsPlayed, LossRed));
+            cbv.AddChild(MakeLabeledBarRow(T("技能牌", "Skills"), FormatPct(r.TotalSkillsPlayed, r.TotalCardsPlayed), (double)r.TotalSkillsPlayed / r.TotalCardsPlayed, AccentBlue));
+            cbv.AddChild(MakeLabeledBarRow(T("能力牌", "Powers"), FormatPct(r.TotalPowersPlayed, r.TotalCardsPlayed), (double)r.TotalPowersPlayed / r.TotalCardsPlayed, GoldBright));
 
             if (r.TopDamageCards.Count > 0)
             {
@@ -1555,7 +1692,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                 {
                     cbv.AddChild(MakeLabeledBarRow(
                         NameResolver.CardName(dc.Name),
-                        $"{dc.Count:N0} 伤",
+                        T($"{dc.Count:N0} 伤", $"{dc.Count:N0} dmg"),
                         (double)dc.Count / maxCardDmg,
                         GoldPrimary));
                 }
@@ -1565,7 +1702,7 @@ internal sealed class AnalyticsOverlay : IDisposable
     }
 
     // ------------------------------------------------------------------
-    // Tab 5: 历史对局 (History)
+    // Tab 5: History
     // ------------------------------------------------------------------
 
     private void RenderHistoryTab(AggregatedReport r)
@@ -1573,11 +1710,15 @@ internal sealed class AnalyticsOverlay : IDisposable
         if (r.Runs.Count == 0)
         {
             PanelContainer empty = MakeCard(accentLeft: AccentAmber);
-            empty.AddChild(MakeLabel("当前筛选条件下暂无历史对局。", 15, TextSub, wrap: true));
+            empty.AddChild(MakeLabel(T("当前筛选条件下暂无历史对局。", "No runs match the current filters."), 15, TextSub, wrap: true));
             _contentBox!.AddChild(empty);
             return;
         }
-        _contentBox!.AddChild(MakeSectionHeader("历史对局档案", $"共 {r.Runs.Count} 局 · 显示最新 100 局 · 点击任意条目查看复盘", GoldPrimary));
+        _contentBox!.AddChild(MakeSectionHeader(
+            T("历史对局档案", "Run History"),
+            T($"共 {r.Runs.Count} 局 · 显示最新 100 局 · 点击任意条目查看复盘",
+              $"{r.Runs.Count} runs · latest 100 · click any run to inspect"),
+            GoldPrimary));
 
         foreach (WhoCarriedSummary run in r.Runs.Take(100))
         {
@@ -1597,7 +1738,7 @@ internal sealed class AnalyticsOverlay : IDisposable
             StyleBoxFlat normalBox = new StyleBoxFlat
             {
                 BgColor = CardBg,
-                BorderColor = outColor,
+                BorderColor = SubtleBorder,
                 BorderWidthLeft = 4,
                 BorderWidthTop = 1,
                 BorderWidthRight = 1,
@@ -1608,8 +1749,6 @@ internal sealed class AnalyticsOverlay : IDisposable
                 ContentMarginBottom = 0,
             };
             normalBox.SetCornerRadiusAll(7);
-            // Subtle right/top/bottom tint while keeping crisp left status bar via separate visual frame inside or uniform border:
-            normalBox.BorderColor = SubtleBorder;
             StyleBoxFlat hoverBox = new StyleBoxFlat
             {
                 BgColor = CardBgElevated,
@@ -1653,39 +1792,47 @@ internal sealed class AnalyticsOverlay : IDisposable
             row.AddChild(stripe);
 
             PanelContainer outPill = MakeBadgePill(OutcomeLabel(run.Outcome), outColor, strong: true);
-            outPill.CustomMinimumSize = new Vector2(60, 0);
+            outPill.CustomMinimumSize = new Vector2(Labels.Chinese ? 60 : 86, 0);
             outPill.MouseFilter = Control.MouseFilterEnum.Ignore;
             SetChildrenIgnoreMouse(outPill);
             row.AddChild(outPill);
 
-            PanelContainer modePill = MakeBadgePill(run.IsMultiplayer ? $"联机 {run.Players.Count}人" : "单人", AccentBlue);
+            PanelContainer modePill = MakeBadgePill(
+                T(run.IsMultiplayer ? $"联机 {run.Players.Count}人" : "单人",
+                  run.IsMultiplayer ? $"Co-op {run.Players.Count}P" : "Solo"),
+                AccentBlue);
             modePill.MouseFilter = Control.MouseFilterEnum.Ignore;
             SetChildrenIgnoreMouse(modePill);
             row.AddChild(modePill);
 
-            PanelContainer modPill = MakeBadgePill(run.HasModdedContent ? "模组" : "原版", run.HasModdedContent ? AccentAmber : WinGreen);
+            PanelContainer modPill = MakeBadgePill(
+                T(run.HasModdedContent ? "模组" : "原版", run.HasModdedContent ? "Mod" : "Vanilla"),
+                run.HasModdedContent ? AccentAmber : WinGreen);
             modPill.MouseFilter = Control.MouseFilterEnum.Ignore;
             SetChildrenIgnoreMouse(modPill);
             row.AddChild(modPill);
 
             Label chLbl = MakeLabel(NameResolver.CharName(charId), 14, chColor, bold: true);
-            chLbl.CustomMinimumSize = new Vector2(130, 0);
+            chLbl.CustomMinimumSize = new Vector2(140, 0);
             chLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(chLbl);
 
-            Label ascLbl = MakeLabel($"进阶 {run.Ascension}", 13, TextLight);
+            Label ascLbl = MakeLabel(T($"进阶 {run.Ascension}", $"A{run.Ascension}"), 13, TextLight);
             ascLbl.CustomMinimumSize = new Vector2(68, 0);
             ascLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(ascLbl);
 
-            Label flLbl = MakeLabel($"第 {run.Floor} 层", 13, TextSub);
-            flLbl.CustomMinimumSize = new Vector2(68, 0);
+            Label flLbl = MakeLabel(T($"第 {run.Floor} 层", $"Floor {run.Floor}"), 13, TextSub);
+            flLbl.CustomMinimumSize = new Vector2(72, 0);
             flLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(flLbl);
 
             if (run.HasCombatStats && mvp != null && mvp.TotalDamage > 0)
             {
-                Label mvpLbl = MakeLabel($"凯瑞: {mvp.PlayerName} ({mvp.TotalDamage:N0})", 13, GoldPrimary);
+                Label mvpLbl = MakeLabel(
+                    T($"凯瑞: {DisplayPlayerName(mvp)} ({mvp.TotalDamage:N0})",
+                      $"MVP: {DisplayPlayerName(mvp)} ({mvp.TotalDamage:N0})"),
+                    13, GoldPrimary);
                 mvpLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
                 row.AddChild(mvpLbl);
             }
@@ -1697,7 +1844,7 @@ internal sealed class AnalyticsOverlay : IDisposable
             dtLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(dtLbl);
 
-            Label arrowLbl = MakeLabel("详情 ›", 13, GoldBright, bold: true);
+            Label arrowLbl = MakeLabel(T("详情 ›", "Details ›"), 13, GoldBright, bold: true);
             arrowLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(arrowLbl);
 
@@ -1987,13 +2134,46 @@ internal sealed class AnalyticsOverlay : IDisposable
         _ => LossRed,
     };
 
+    private static string T(string zh, string en) => Labels.Chinese ? zh : en;
+
+    private static string DisplayPlayerName(PlayerRunStats p)
+    {
+        return DisplayPlayerNameText(p.PlayerName, p.IsMe, p.Character);
+    }
+
+    private static string DisplayPlayerNameText(string rawName, bool isMe = false, string charId = "")
+    {
+        if (string.IsNullOrWhiteSpace(rawName))
+        {
+            return isMe ? T("我", "Me") : (string.IsNullOrEmpty(charId) ? T("队友", "Teammate") : NameResolver.CharName(charId));
+        }
+        if (!Labels.Chinese)
+        {
+            if (rawName == "我") return "Me";
+            if (rawName.StartsWith("队友 ", StringComparison.Ordinal))
+            {
+                return "Teammate " + rawName.Substring(3);
+            }
+        }
+        return rawName;
+    }
+
+    private static string AwardValueText(AwardRecord a)
+    {
+        if (!Labels.Chinese && !string.IsNullOrWhiteSpace(a.ValueTextEn))
+        {
+            return a.ValueTextEn;
+        }
+        return a.ValueText;
+    }
+
     private static string OutcomeLabel(string outcome) => outcome switch
     {
-        "VICTORY" => "胜利",
-        "DEFEAT" => "阵亡",
-        "ABANDONED" => "放弃",
-        "IN_PROGRESS" => "进行中",
-        _ => "已保存/退出",
+        "VICTORY" => T("胜利", "VICTORY"),
+        "DEFEAT" => T("阵亡", "DEFEAT"),
+        "ABANDONED" => T("放弃", "ABANDONED"),
+        "IN_PROGRESS" => T("进行中", "LIVE"),
+        _ => T("已保存/退出", "SAVED"),
     };
 
     private static Color RoomAccent(string roomType) => (roomType ?? "").Trim().ToLowerInvariant() switch

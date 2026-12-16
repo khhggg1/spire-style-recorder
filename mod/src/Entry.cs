@@ -22,7 +22,7 @@ namespace SpireStyleRecorder;
 [ModInitializer("Init")]
 public static class Entry
 {
-    public const string Version = "2.1.0";
+    public const string Version = "2.2.0";
 
     public static string ModDir = "";
     public static string DataDir = "";
@@ -156,6 +156,11 @@ public static class Entry
             AnalyticsOverlay overlay = new AnalyticsOverlay(Config, styleDir, vocabJsonPath, tree.Root);
             MenuAndTopBarHook menuHook = new MenuAndTopBarHook(Config, overlay, tree.Root);
             Loop = new RecorderLoop(Config, styleDir, version, frames, overlay, menuHook, tree.Root);
+            overlay.OnLanguageChanged += () =>
+            {
+                menuHook.RefreshLabels();
+                Loop?.RefreshBadgeText();
+            };
 
             tree.Root.TreeExiting += Shutdown;
             tree.Connect(SceneTree.SignalName.ProcessFrame, Callable.From(Loop.OnFrame));
@@ -195,9 +200,12 @@ public static class Entry
             box.SetCornerRadiusAll(6);
             box.SetContentMarginAll(10);
             panel.AddThemeStyleboxOverride("panel", box);
+            Labels.Detect("auto");
             Label lbl = new Label
             {
-                Text = "SpireStyleRecorder 已避让：检测到 SpireAdvisor 正在启用。\n录个人风格与战绩请在 设置->Mods 中单独开启 SpireStyleRecorder。",
+                Text = Labels.Chinese
+                    ? "SpireStyleRecorder 已避让：检测到 SpireAdvisor 正在启用。\n录个人风格与战绩请在 设置->Mods 中单独开启 SpireStyleRecorder。"
+                    : "SpireStyleRecorder yielded: SpireAdvisor is also enabled.\nTo record playstyle & stats, enable SpireStyleRecorder alone in Settings -> Mods.",
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             lbl.AddThemeColorOverride("font_color", new Color(1.0f, 0.93f, 0.75f));

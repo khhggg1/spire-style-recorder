@@ -252,6 +252,24 @@ public sealed class CardPoolIndex
         _ => "其他",
     };
 
+    public static string GetPoolLabel(string poolKind, bool chinese)
+    {
+        if (chinese)
+        {
+            return GetPoolLabelZh(poolKind);
+        }
+        return (poolKind ?? "").Trim().ToUpperInvariant() switch
+        {
+            "COLORLESS" => "Colorless",
+            "EVENT" => "Event",
+            "QUEST" => "Quest",
+            "CURSE" => "Curse",
+            "STATUS" => "Status",
+            "TOKEN" => "Token",
+            _ => "Other",
+        };
+    }
+
     private static bool CharactersEquivalent(string a, string b)
     {
         if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase))

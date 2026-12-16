@@ -19,3 +19,6 @@ __pycache__/
 *.pyc
 .vs/
 *.user
+
+# Local video generation workspace
+bilibili/

@@ -25,9 +25,10 @@ $dist = Join-Path $repoDir 'dist\SpireStyleRecorder'
 $manifest = Join-Path $repoDir 'mod\SpireStyleRecorder.json'
 $notices = Join-Path $repoDir 'mod\THIRD_PARTY_NOTICES.txt'
 $guide = Join-Path $repoDir 'mod\安装与使用说明.txt'
+$guideEn = Join-Path $repoDir 'mod\README_INSTALL.txt'
 $vocabDir = Join-Path $AdvisorRepoDir 'vocab'
 $GameVersion = 'v0.115.0'
-$ModVersion = '2.1.0'
+$ModVersion = '2.2.0'
 
 function Find-SteamGame {
     $candidates = @()
@@ -103,6 +104,9 @@ if ($PackageZip) {
     Copy-Item -Path (Join-Path $dist '*') -Destination (Join-Path $stage 'SpireStyleRecorder') -Recurse -Force
     if (Test-Path -LiteralPath $guide) {
         Copy-Item -LiteralPath $guide -Destination (Join-Path $stage '安装与使用说明.txt')
+    }
+    if (Test-Path -LiteralPath $guideEn) {
+        Copy-Item -LiteralPath $guideEn -Destination (Join-Path $stage 'README_INSTALL.txt')
     }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [System.IO.Compression.ZipFile]::CreateFromDirectory($stage, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)

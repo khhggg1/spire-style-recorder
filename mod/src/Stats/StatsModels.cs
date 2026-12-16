@@ -129,6 +129,7 @@ public sealed class AwardRecord
     [JsonPropertyName("winner_name")] public string WinnerName { get; set; } = "";
     [JsonPropertyName("winner_character")] public string WinnerCharacter { get; set; } = "";
     [JsonPropertyName("value_text")] public string ValueText { get; set; } = "";
+    [JsonPropertyName("value_text_en")] public string ValueTextEn { get; set; } = "";
 }
 
 public sealed class WhoCarriedSummary

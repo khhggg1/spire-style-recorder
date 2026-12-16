@@ -79,10 +79,49 @@ public sealed class ZhLocalizationIndex
         ["UNKNOWN"] = "未知角色",
     };
 
+    private static readonly Dictionary<string, string> BuiltinCharFallbacksEn = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["IRONCLAD"] = "The Ironclad",
+        ["SILENT"] = "The Silent",
+        ["DEFECT"] = "The Defect",
+        ["REGENT"] = "The Regent",
+        ["NECROBINDER"] = "The Necrobinder",
+        ["FOOL"] = "The Fool",
+        ["WATCHER"] = "The Watcher",
+        ["AUTOMATON-AUTOMATON"] = "The Automaton",
+        ["AUTOMATON"] = "The Automaton",
+        ["CHAMP-CHAMP"] = "The Champ",
+        ["CHAMP"] = "The Champ",
+        ["HERMIT-HERMIT"] = "The Hermit",
+        ["HERMIT"] = "The Hermit",
+        ["GUARDIAN-GUARDIAN"] = "The Guardian",
+        ["CATFALL2-GUARDIAN_CHARACTER"] = "The Guardian",
+        ["GUARDIAN_CHARACTER"] = "The Guardian",
+        ["GUARDIAN"] = "The Guardian",
+        ["HEXAGHOST-HEXAGHOST"] = "The Hexaghost",
+        ["HEXAGHOST"] = "The Hexaghost",
+        ["SLIMEBOSS-SLIMEBOSS"] = "Slime Boss",
+        ["SLIMEBOSS"] = "Slime Boss",
+        ["SNECKO-SNECKO"] = "The Snecko",
+        ["SNECKO"] = "The Snecko",
+        ["AWAKENED-AWAKENED"] = "The Awakened",
+        ["AWAKENED"] = "The Awakened",
+        ["HORNET_MOD_CHARACTER_HORNET_CHARACTER"] = "Hornet",
+        ["HORNET_CHARACTER"] = "Hornet",
+        ["HORNET"] = "Hornet",
+        ["LEXNINJA2-LEX_NINJA2"] = "Lex Ninja",
+        ["LEX_NINJA2"] = "Lex Ninja",
+        ["UNKNOWN"] = "Unknown",
+    };
+
+    private readonly string _locale;
     private readonly CategoryStore[] _stores;
 
-    public ZhLocalizationIndex()
+    public string Locale => _locale;
+
+    public ZhLocalizationIndex(string locale = "zhs")
     {
+        _locale = string.IsNullOrWhiteSpace(locale) ? "zhs" : locale.Trim().ToLowerInvariant();
         _stores = new CategoryStore[8];
         for (int i = 0; i < _stores.Length; i++)
         {
@@ -136,9 +175,9 @@ public sealed class ZhLocalizationIndex
         RegisterAliases(store.Alias, norm, cleaned);
     }
 
-    public static ZhLocalizationIndex LoadFromGameDir(string? gameDir)
+    public static ZhLocalizationIndex LoadFromGameDir(string? gameDir, string locale = "zhs")
     {
-        ZhLocalizationIndex index = new ZhLocalizationIndex();
+        ZhLocalizationIndex index = new ZhLocalizationIndex(locale);
         if (string.IsNullOrWhiteSpace(gameDir) || !Directory.Exists(gameDir))
         {
             return index;
@@ -175,24 +214,27 @@ public sealed class ZhLocalizationIndex
         return index;
     }
 
+    private bool IsEnglish => string.Equals(_locale, "eng", StringComparison.OrdinalIgnoreCase);
+
     public string ResolveCharacter(string? rawId)
     {
         string norm = AnalyticsAggregator.NormalizeCharacterId(rawId);
         if (string.IsNullOrEmpty(norm))
         {
-            return "未知角色";
+            return IsEnglish ? "Unknown" : "未知角色";
         }
         string? found = LookupCategory(LocCategory.Character, norm);
         if (!string.IsNullOrEmpty(found))
         {
             return found;
         }
-        if (BuiltinCharFallbacks.TryGetValue(norm, out string? fb))
+        Dictionary<string, string> fallbacks = IsEnglish ? BuiltinCharFallbacksEn : BuiltinCharFallbacks;
+        if (fallbacks.TryGetValue(norm, out string? fb))
         {
             return fb;
         }
         string stripped = StripPrefix(norm);
-        if (!string.IsNullOrEmpty(stripped) && BuiltinCharFallbacks.TryGetValue(stripped, out string? fb2))
+        if (!string.IsNullOrEmpty(stripped) && fallbacks.TryGetValue(stripped, out string? fb2))
         {
             return fb2;
         }
@@ -208,11 +250,11 @@ public sealed class ZhLocalizationIndex
         }
         if (norm == "PET")
         {
-            return "召唤物/宠物";
+            return IsEnglish ? "Summon / Pet" : "召唤物/宠物";
         }
         if (norm == "RELIC_OR_POWER")
         {
-            return "遗物/能力伤害";
+            return IsEnglish ? "Relic / Power Damage" : "遗物/能力伤害";
         }
         return LookupCategory(LocCategory.Card, norm) ?? norm;
     }
@@ -264,7 +306,7 @@ public sealed class ZhLocalizationIndex
         }
         if (norm == "KANYE_WEST_BOSS")
         {
-            return "模组首领";
+            return IsEnglish ? "Mod Boss" : "模组首领";
         }
         return norm;
     }
@@ -352,7 +394,7 @@ public sealed class ZhLocalizationIndex
             foreach (string jsonPath in Directory.EnumerateFiles(rootDir, "*.json", SearchOption.AllDirectories))
             {
                 string normPath = jsonPath.Replace('\\', '/').ToLowerInvariant();
-                if (!normPath.Contains("/zhs/"))
+                if (!normPath.Contains($"/{_locale}/", StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -463,7 +505,7 @@ public sealed class ZhLocalizationIndex
 
                 string path = Encoding.UTF8.GetString(pathBytes).TrimEnd('\0').Replace('\\', '/');
                 string lower = path.ToLowerInvariant();
-                if ((!lower.Contains("/zhs/") && !lower.StartsWith("zhs/", StringComparison.Ordinal))
+                if ((!lower.Contains($"/{_locale}/", StringComparison.Ordinal) && !lower.StartsWith($"{_locale}/", StringComparison.Ordinal))
                     || !lower.EndsWith(".json", StringComparison.Ordinal))
                 {
                     continue;

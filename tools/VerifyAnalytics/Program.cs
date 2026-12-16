@@ -117,4 +117,21 @@ if (!cardPoolIndex.IsOwnedByCharacter("HERMIT-LONE_WOLF", "HERMIT-HERMIT"))
 if (cardPoolIndex.IsOwnedByCharacter("INFINITE_BLADES", "HERMIT-HERMIT"))
     throw new Exception("Expected INFINITE_BLADES NOT owned by HERMIT-HERMIT");
 
+// 5. Test English localization & bilingual helpers
+var enIndex = ZhLocalizationIndex.LoadFromGameDir(gameDir, "eng");
+Console.WriteLine($"Test 5a: English index loaded {enIndex.LoadedFileCount} files, {enIndex.TotalEntryCount} keys.");
+if (enIndex.TotalEntryCount <= 1000)
+    throw new Exception($"Expected > 1000 English keys, got {enIndex.TotalEntryCount}");
+string ironEn = enIndex.ResolveCharacter("IRONCLAD");
+if (!ironEn.Contains("Ironclad", StringComparison.OrdinalIgnoreCase))
+    throw new Exception($"Expected Ironclad in English, got {ironEn}");
+if (enIndex.ResolveCard("OFFERING") != "Offering")
+    throw new Exception($"Expected Offering in English, got {enIndex.ResolveCard("OFFERING")}");
+if (enIndex.ResolveCard("INFINITE_BLADES") != "Infinite Blades")
+    throw new Exception($"Expected Infinite Blades in English, got {enIndex.ResolveCard("INFINITE_BLADES")}");
+if (CardPoolIndex.GetPoolLabel("COLORLESS", false) != "Colorless" || CardPoolIndex.GetPoolLabel("COLORLESS", true) != "无色")
+    throw new Exception("CardPoolIndex.GetPoolLabel bilingual mismatch");
+if (awards.Any(a => string.IsNullOrWhiteSpace(a.ValueTextEn)))
+    throw new Exception("Expected all awards to populate ValueTextEn");
+
 Console.WriteLine("ALL VERIFY_ANALYTICS CHECKS PASSED!");
