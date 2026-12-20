@@ -1,4 +1,4 @@
-[h1]战绩与风格分析中心 (SpireStyleRecorder v2.2.1)[/h1]
+[h1]战绩与风格分析中心 (SpireStyleRecorder v2.2.2)[/h1]
 [b]作者[/b]：不祥妖精
 [b]联机安全性[/b]：仅本地展示与统计（[code]affects_gameplay: false[/code]），[b]队友无需订阅/安装[/b]，完全不会影响联机同步！
 
@@ -25,7 +25,7 @@
 [*][b]仅上传匿名摘要[/b]：仅在[b]原版完赛局[/b]结束时在后台异步压缩上报对局与抓牌统计（约 5–15 KB/局，不卡游戏）；绝不收集玩家昵称、Steam ID、好友信息或本地路径。
 [/list]
 
-[h2]合规说明（v2.2.1）[/h2]
+[h2]合规说明（v2.2.1+）[/h2]
 [list]
 [*]已移除所有未使用的离线宿主机代码（零 P/Invoke、零外部进程调用、零动态程序集加载、零 [code]Reflection.Emit[/code]），完全符合 Mega Crit 创意工坊安全规范。
 [/list]

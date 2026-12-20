@@ -2,7 +2,7 @@
   <img src="workshop/preview.jpg" width="220" alt="SpireStyleRecorder" />
 </p>
 
-# 战绩与风格分析中心 (SpireStyleRecorder v2.2.1)
+# 战绩与风格分析中心 (SpireStyleRecorder v2.2.2)
 
 作者：**不祥妖精 (BuxiangYaojing)**  
 适用《杀戮尖塔2》（Slay the Spire 2）：`v0.115.0`  
@@ -41,7 +41,7 @@ GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/release
 访问 https://steamcommunity.com/sharedfiles/filedetails/?id=3854968441 点击 **订阅**，进入游戏「设置 → Mods」启用并重启即可。
 
 ### 方式二：手动下载 Releases 压缩包
-1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.2.1-STS2-0.115.0.zip`；
+1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.2.2-STS2-0.115.0.zip`；
 2. 解压，将整个 `SpireStyleRecorder` 文件夹放到 `<杀戮尖塔2目录>\mods\` 下；
 3. 启动游戏 → 设置 → Mods 启用并重启。
 

@@ -49,6 +49,8 @@ internal sealed class AnalyticsOverlay : IDisposable
 
     private TabKind _activeTab = TabKind.Overview;
     private readonly AnalyticsFilter _filter = new();
+    private string _cardPicksCharacter = "ALL";
+    private string _historyCharacter = "ALL";
     private int _cardScopeMode; // 0: split, 1: class only, 2: other only
     private List<WhoCarriedSummary>? _cachedRuns;
     private WhoCarriedSummary? _liveSummary;
@@ -660,14 +662,35 @@ internal sealed class AnalyticsOverlay : IDisposable
         SyncHeaderControls();
 
         List<WhoCarriedSummary> allRuns = _cachedRuns ?? new List<WhoCarriedSummary>();
+        _filter.Character = _activeTab switch
+        {
+            TabKind.CardPicks => _cardPicksCharacter,
+            TabKind.History => _historyCharacter,
+            _ => "ALL",
+        };
         AggregatedReport report = AnalyticsAggregator.BuildReport(allRuns, _filter);
+        if (_filter.Character != "ALL" &&
+            !report.AvailableCharacters.Any(c => string.Equals(c, _filter.Character, StringComparison.OrdinalIgnoreCase)))
+        {
+            if (_activeTab == TabKind.CardPicks)
+            {
+                _cardPicksCharacter = "ALL";
+            }
+            else if (_activeTab == TabKind.History)
+            {
+                _historyCharacter = "ALL";
+            }
+            _filter.Character = "ALL";
+            report = AnalyticsAggregator.BuildReport(allRuns, _filter);
+        }
 
         if (_statusLabel != null && GodotObject.IsInstanceValid(_statusLabel))
         {
+            string charSuffix = _filter.Character != "ALL" ? $" ({NameResolver.CharName(_filter.Character)})" : "";
             _statusLabel.Text = _isLoading
                 ? T("正在扫描历史记录...", "Scanning run history...")
-                : T($"共 {report.TotalLoadedRuns} 局 · 筛选 {report.FilteredRunsCount} 局",
-                    $"{report.TotalLoadedRuns} total · {report.FilteredRunsCount} shown");
+                : T($"共 {report.TotalLoadedRuns} 局 · 筛选 {report.FilteredRunsCount} 局{charSuffix}",
+                    $"{report.TotalLoadedRuns} total · {report.FilteredRunsCount} shown{charSuffix}");
         }
 
         switch (_activeTab)
@@ -1366,25 +1389,25 @@ internal sealed class AnalyticsOverlay : IDisposable
         charFlow.AddThemeConstantOverride("h_separation", 8);
         charFlow.AddThemeConstantOverride("v_separation", 6);
 
-        charFlow.AddChild(MakeFilterChip(T("全部角色", "All Characters"), GoldPrimary, _filter.Character == "ALL", () =>
+        charFlow.AddChild(MakeFilterChip(T("全部角色", "All Characters"), GoldPrimary, _cardPicksCharacter == "ALL", () =>
         {
-            _filter.Character = "ALL";
+            _cardPicksCharacter = "ALL";
             Render();
         }));
         foreach (string ch in r.AvailableCharacters.Take(30))
         {
             string cap = ch;
-            bool sel = string.Equals(_filter.Character, cap, StringComparison.OrdinalIgnoreCase);
+            bool sel = string.Equals(_cardPicksCharacter, cap, StringComparison.OrdinalIgnoreCase);
             charFlow.AddChild(MakeFilterChip(NameResolver.CharName(cap), CharacterAccent(cap), sel, () =>
             {
-                _filter.Character = cap;
+                _cardPicksCharacter = cap;
                 Render();
             }));
         }
         filterWrap.AddChild(charFlow);
         _contentBox!.AddChild(filterCard);
 
-        bool allChars = _filter.Character == "ALL";
+        bool allChars = _cardPicksCharacter == "ALL";
         List<CardStatRow> primaryCards;
         List<CardStatRow> otherCards;
         if (allChars)
@@ -1394,8 +1417,8 @@ internal sealed class AnalyticsOverlay : IDisposable
         }
         else
         {
-            primaryCards = r.CardStats.Where(c => NameResolver.IsCardOwnedByCharacter(c.CardId, _filter.Character)).ToList();
-            otherCards = r.CardStats.Where(c => !NameResolver.IsCardOwnedByCharacter(c.CardId, _filter.Character)).ToList();
+            primaryCards = r.CardStats.Where(c => NameResolver.IsCardOwnedByCharacter(c.CardId, _cardPicksCharacter)).ToList();
+            otherCards = r.CardStats.Where(c => !NameResolver.IsCardOwnedByCharacter(c.CardId, _cardPicksCharacter)).ToList();
         }
 
         // Pick-Rate Summary & Top Upgrade / Remove Chips
@@ -1707,6 +1730,51 @@ internal sealed class AnalyticsOverlay : IDisposable
 
     private void RenderHistoryTab(AggregatedReport r)
     {
+        // Dedicated per-tab character filter bar
+        PanelContainer filterCard = MakeCard(padH: 16, padV: 10);
+        VBoxContainer filterWrap = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterWrap.AddThemeConstantOverride("separation", 8);
+        filterCard.AddChild(filterWrap);
+
+        HBoxContainer filterHeader = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterHeader.AddThemeConstantOverride("separation", 10);
+        Panel stick = MakeAccentStick(4, 16, GoldPrimary);
+        stick.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        filterHeader.AddChild(stick);
+        filterHeader.AddChild(MakeLabel(T("按角色筛选", "Filter by Character"), 14, TextLight, bold: true));
+        Control headerSpacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterHeader.AddChild(headerSpacer);
+        if (_historyCharacter != "ALL")
+        {
+            filterHeader.AddChild(MakeHeaderButton(T("显示全部角色", "Show All"), () =>
+            {
+                _historyCharacter = "ALL";
+                Render();
+            }));
+        }
+        filterWrap.AddChild(filterHeader);
+
+        HFlowContainer charFlow = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        charFlow.AddThemeConstantOverride("h_separation", 8);
+        charFlow.AddThemeConstantOverride("v_separation", 6);
+        charFlow.AddChild(MakeFilterChip(T("全部角色", "All Characters"), GoldPrimary, _historyCharacter == "ALL", () =>
+        {
+            _historyCharacter = "ALL";
+            Render();
+        }));
+        foreach (string ch in r.AvailableCharacters.Take(30))
+        {
+            string cap = ch;
+            bool sel = string.Equals(_historyCharacter, cap, StringComparison.OrdinalIgnoreCase);
+            charFlow.AddChild(MakeFilterChip(NameResolver.CharName(cap), CharacterAccent(cap), sel, () =>
+            {
+                _historyCharacter = cap;
+                Render();
+            }));
+        }
+        filterWrap.AddChild(charFlow);
+        _contentBox!.AddChild(filterCard);
+
         if (r.Runs.Count == 0)
         {
             PanelContainer empty = MakeCard(accentLeft: AccentAmber);
