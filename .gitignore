@@ -5,6 +5,8 @@ tools/VerifyAnalytics/bin/
 tools/VerifyAnalytics/obj/
 dist/
 tools/steamcmd/
+tools/ModUploader/
+workshop/uploader_workspace/
 
 # Personal config, credentials, and logs
 *.config.json

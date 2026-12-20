@@ -28,7 +28,7 @@ $guide = Join-Path $repoDir 'mod\安装与使用说明.txt'
 $guideEn = Join-Path $repoDir 'mod\README_INSTALL.txt'
 $vocabDir = Join-Path $AdvisorRepoDir 'vocab'
 $GameVersion = 'v0.115.0'
-$ModVersion = '2.2.0'
+$ModVersion = '2.2.1'
 
 function Find-SteamGame {
     $candidates = @()

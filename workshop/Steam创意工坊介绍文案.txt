@@ -1,9 +1,10 @@
-[h1]战绩与风格分析中心 (SpireStyleRecorder v2.1.0)[/h1]
+[h1]战绩与风格分析中心 (SpireStyleRecorder v2.2.1)[/h1]
 [b]作者[/b]：不祥妖精
 [b]联机安全性[/b]：仅本地展示与统计（[code]affects_gameplay: false[/code]），[b]队友无需订阅/安装[/b]，完全不会影响联机同步！
 
 [h2]核心功能[/h2]
 [list]
+[*][b]中英双语自适应（v2.2.0+ 新增）[/b]：根据游戏语言自动切换中文 / 英文界面与卡牌/遗物/角色名称，分析中心右上角提供 [b]EN / 中文[/b] 一键切换按钮。
 [*][b]本局战绩排行（单人 / 多人联机实时统计）[/b]：实时记录全队每位玩家的伤害输出占比、总格挡、承伤、治疗、击杀、破盾、单回合爆发峰值、伤害来源前5名、每场战斗时间线、最终卡组单卡伤害，以及多人称号榜（全场凯瑞、铜墙铁壁、护盾天使等）。
 [*][b]全量历史总览与胜率[/b]：自动融合游戏原生 [code].run[/code] 历史存档与本模组记录，查看总胜率、单人/联机胜率、分角色胜率、分进阶胜率与联机队友榜单；顶部支持 [b]仅看原版 / 包含模组局[/b]、模式与结局筛选。
 [*][b]卡牌抓取率（分本职业 / 其他卡牌查看）[/b]：自动识别本职业卡池与跨职业/无色/事件牌，拆分为两类分别计算抓取率、出现次数、跳过率及最常升级/移除卡牌，并内置主流创意工坊模组角色与卡牌的中文词条索引。
@@ -24,8 +25,14 @@
 [*][b]仅上传匿名摘要[/b]：仅在[b]原版完赛局[/b]结束时在后台异步压缩上报对局与抓牌统计（约 5–15 KB/局，不卡游戏）；绝不收集玩家昵称、Steam ID、好友信息或本地路径。
 [/list]
 
+[h2]合规说明（v2.2.1）[/h2]
+[list]
+[*]已移除所有未使用的离线宿主机代码（零 P/Invoke、零外部进程调用、零动态程序集加载、零 [code]Reflection.Emit[/code]），完全符合 Mega Crit 创意工坊安全规范。
+[/list]
+
 [h2]兼容性与致谢[/h2]
 [list]
 [*]若同时启用了 [b]SpireAdvisor[/b]，本模组会自动避让提示，避免冲突。
 [*]部分状态扫描、帧编码与原版词表参考自 [url=https://github.com/YuuLuo/spire-advisor]YuuLuo/spire-advisor[/url]（MIT License），战绩排行灵感来自 [url=https://github.com/huntlol-dev/Who-Carried]huntlol-dev/Who-Carried[/url]。
+[*]源码与历史版本：[url=https://github.com/khhggg1/spire-style-recorder]github.com/khhggg1/spire-style-recorder[/url]
 [/list]

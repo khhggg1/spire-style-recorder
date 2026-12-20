@@ -1,4 +1,4 @@
-SpireStyleRecorder v2.2.0 - Run & Style Analytics for Slay the Spire 2
+SpireStyleRecorder v2.2.1 - Run & Style Analytics for Slay the Spire 2
 Author: BuxiangYaojing | Target Game Version: v0.115.0 | License: MIT
 ========================================================================
 

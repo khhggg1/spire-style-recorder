@@ -2,14 +2,14 @@
   <img src="workshop/preview.jpg" width="220" alt="SpireStyleRecorder" />
 </p>
 
-# 战绩与风格分析中心 (SpireStyleRecorder v2.2.0)
+# 战绩与风格分析中心 (SpireStyleRecorder v2.2.1)
 
 作者：**不祥妖精 (BuxiangYaojing)**  
 适用《杀戮尖塔2》（Slay the Spire 2）：`v0.115.0`  
 Steam 创意工坊页面：https://steamcommunity.com/sharedfiles/filedetails/?id=3854968441  
 GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/releases
 
-一款面向《杀戮尖塔2》的黑曜石暗金风格**单人/多人联机战绩排行、全量历史胜率分析、分职业卡牌抓取率统计、个人打法录制与专属 AI 微调**模组。**v2.2.0 起支持中英自动双语与顶栏一键 `EN / 中文` 切换**。声明 `"affects_gameplay": false`，**纯只读分析、联机安全不掉同步、队友无需安装**。
+一款面向《杀戮尖塔2》的黑曜石暗金风格**单人/多人联机战绩排行、全量历史胜率分析、分职业卡牌抓取率统计、个人打法录制与专属 AI 微调**模组。**v2.2.0 起支持中英自动双语与顶栏一键 `EN / 中文` 切换；v2.2.1 移除全部未使用的离线宿主机代码（零 P/Invoke、零 `Process`、零 `AssemblyLoadContext`、零 `Reflection.Emit`），完全符合 Mega Crit 创意工坊安全规范**。声明 `"affects_gameplay": false`，**纯只读分析、联机安全不掉同步、队友无需安装**。
 
 ---
 
@@ -41,7 +41,7 @@ GitHub Releases 下载：https://github.com/khhggg1/spire-style-recorder/release
 访问 https://steamcommunity.com/sharedfiles/filedetails/?id=3854968441 点击 **订阅**，进入游戏「设置 → Mods」启用并重启即可。
 
 ### 方式二：手动下载 Releases 压缩包
-1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.2.0-STS2-0.115.0.zip`；
+1. 从 [GitHub Releases](https://github.com/khhggg1/spire-style-recorder/releases) 下载最新的 `SpireStyleRecorder-v2.2.1-STS2-0.115.0.zip`；
 2. 解压，将整个 `SpireStyleRecorder` 文件夹放到 `<杀戮尖塔2目录>\mods\` 下；
 3. 启动游戏 → 设置 → Mods 启用并重启。
 

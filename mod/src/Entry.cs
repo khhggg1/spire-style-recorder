@@ -22,7 +22,7 @@ namespace SpireStyleRecorder;
 [ModInitializer("Init")]
 public static class Entry
 {
-    public const string Version = "2.2.0";
+    public const string Version = "2.2.1";
 
     public static string ModDir = "";
     public static string DataDir = "";

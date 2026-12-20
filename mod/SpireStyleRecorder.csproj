@@ -6,7 +6,7 @@
     <AssemblyName>SpireStyleRecorder</AssemblyName>
     <RootNamespace>SpireStyleRecorder</RootNamespace>
     <ImplicitUsings>disable</ImplicitUsings>
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <Deterministic>true</Deterministic>
@@ -23,7 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Include="$(SpireAdvisorModDir)\HostSrc\**\*.cs" />
+    <Compile Include="$(SpireAdvisorModDir)\HostSrc\**\*.cs" Exclude="$(SpireAdvisorModDir)\HostSrc\SpireHost.Core\Engine\HostProfile.cs;$(SpireAdvisorModDir)\HostSrc\SpireHost.Core\Boot\GameAssemblies.cs;$(SpireAdvisorModDir)\HostSrc\SpireHost.Obs\Vocab\SlotNameScan.cs" />
     <Compile Include="$(SpireAdvisorModDir)\Shim\RunContext.cs" />
     <Compile Include="$(SpireAdvisorModDir)\src\Advisor\FrameSource.cs" />
     <Compile Include="$(SpireAdvisorModDir)\src\Decisions\CardSelect.cs" />
