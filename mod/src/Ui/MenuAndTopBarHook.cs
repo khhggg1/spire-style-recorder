@@ -61,26 +61,28 @@ internal sealed class MenuAndTopBarHook : IDisposable
             };
             StyleBoxFlat normal = new StyleBoxFlat
             {
-                BgColor = new Color(0.067f, 0.075f, 0.102f, 0.94f),
-                BorderColor = new Color(0.76f, 0.60f, 0.28f, 0.88f),
-                ShadowSize = 10,
-                ShadowColor = new Color(0f, 0f, 0f, 0.55f),
-                ShadowOffset = new Vector2(0f, 3f),
+                BgColor = new Color(0.068f, 0.094f, 0.155f, 0.82f),
+                BorderColor = new Color(0.95f, 0.80f, 0.44f, 0.46f),
+                ShadowSize = 12,
+                ShadowColor = new Color(0f, 0f, 0f, 0.42f),
+                ShadowOffset = new Vector2(0f, 4f),
+                AntiAliasing = true,
             };
             normal.SetBorderWidthAll(1);
-            normal.SetCornerRadiusAll(8);
+            normal.SetCornerRadiusAll(12);
             normal.SetContentMarginAll(10);
 
             StyleBoxFlat hover = new StyleBoxFlat
             {
-                BgColor = new Color(0.125f, 0.141f, 0.188f, 0.98f),
-                BorderColor = new Color(0.96f, 0.84f, 0.52f, 1.0f),
-                ShadowSize = 12,
-                ShadowColor = new Color(0.89f, 0.72f, 0.36f, 0.22f),
-                ShadowOffset = new Vector2(0f, 3f),
+                BgColor = new Color(0.118f, 0.156f, 0.242f, 0.94f),
+                BorderColor = new Color(1.00f, 0.90f, 0.62f, 0.88f),
+                ShadowSize = 16,
+                ShadowColor = new Color(0.95f, 0.80f, 0.44f, 0.20f),
+                ShadowOffset = new Vector2(0f, 4f),
+                AntiAliasing = true,
             };
-            hover.SetBorderWidthAll(2);
-            hover.SetCornerRadiusAll(8);
+            hover.SetBorderWidthAll(1);
+            hover.SetCornerRadiusAll(12);
             hover.SetContentMarginAll(10);
 
             _menuBtn.AddThemeStyleboxOverride("normal", normal);
@@ -212,21 +214,23 @@ internal sealed class MenuAndTopBarHook : IDisposable
         };
         StyleBoxFlat normal = new StyleBoxFlat
         {
-            BgColor = new Color(0.067f, 0.075f, 0.102f, 0.88f),
-            BorderColor = new Color(0.76f, 0.60f, 0.28f, 0.80f),
+            BgColor = new Color(0.068f, 0.094f, 0.155f, 0.80f),
+            BorderColor = new Color(0.95f, 0.80f, 0.44f, 0.44f),
+            AntiAliasing = true,
         };
         normal.SetBorderWidthAll(1);
-        normal.SetCornerRadiusAll(6);
-        normal.SetContentMarginAll(6);
+        normal.SetCornerRadiusAll(10);
+        normal.SetContentMarginAll(7);
 
         StyleBoxFlat hover = new StyleBoxFlat
         {
-            BgColor = new Color(0.125f, 0.141f, 0.188f, 0.98f),
-            BorderColor = new Color(0.96f, 0.84f, 0.52f, 1.0f),
+            BgColor = new Color(0.118f, 0.156f, 0.242f, 0.94f),
+            BorderColor = new Color(1.00f, 0.90f, 0.62f, 0.88f),
+            AntiAliasing = true,
         };
         hover.SetBorderWidthAll(1);
-        hover.SetCornerRadiusAll(6);
-        hover.SetContentMarginAll(6);
+        hover.SetCornerRadiusAll(10);
+        hover.SetContentMarginAll(7);
 
         btn.AddThemeStyleboxOverride("normal", normal);
         btn.AddThemeStyleboxOverride("hover", hover);

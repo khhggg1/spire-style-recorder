@@ -37,19 +37,28 @@ internal sealed class AnalyticsOverlay : IDisposable
     private Button? _vanillaBtn;
     private Button? _modeBtn;
     private Button? _outcomeBtn;
+    private Button? _settingsBtn;
+    private Control? _settingsPopover;
     private Button? _telemetryBtn;
     private Button? _langBtn;
     private Button? _refreshBtn;
     private Control? _consentOverlay;
     private VBoxContainer? _consentVBox;
+    private PanelContainer? _cardPreviewPanel;
+    private TextureRect? _cardPreviewTex;
+    private Label? _cardPreviewTitle;
+    private Label? _cardPreviewSub;
     private readonly Button[] _tabButtons = new Button[5];
     private VBoxContainer? _contentBox;
+    private Tween? _openTween;
+    private readonly ChartAnimationScope _chartAnim = new();
 
     public event Action? OnLanguageChanged;
 
     private TabKind _activeTab = TabKind.Overview;
     private readonly AnalyticsFilter _filter = new();
     private string _cardPicksCharacter = "ALL";
+    private string _playstyleCharacter = "ALL";
     private string _historyCharacter = "ALL";
     private int _cardScopeMode; // 0: split, 1: class only, 2: other only
     private List<WhoCarriedSummary>? _cachedRuns;
@@ -58,32 +67,32 @@ internal sealed class AnalyticsOverlay : IDisposable
     private bool _isLoading;
     private bool _dirty = true;
 
-    // Obsidian & Burnished Gold Dark-Fantasy Palette
-    private static readonly Color BgDim = new(0.020f, 0.020f, 0.030f, 0.82f);
-    private static readonly Color ModalBg = new(0.067f, 0.075f, 0.102f, 0.985f);
-    private static readonly Color HeaderBg = new(0.090f, 0.098f, 0.133f, 1.0f);
-    private static readonly Color TabStripBg = new(0.055f, 0.062f, 0.086f, 1.0f);
-    private static readonly Color CardBg = new(0.102f, 0.114f, 0.153f, 0.98f);
-    private static readonly Color CardBgElevated = new(0.125f, 0.141f, 0.188f, 0.98f);
-    private static readonly Color RowAltBg = new(0.082f, 0.090f, 0.122f, 0.88f);
-    private static readonly Color TrackBg = new(0.047f, 0.055f, 0.078f, 1.0f);
+    // Plan A (v2.3.0): Airy Midnight-Indigo & Champagne-Gold Frosted-Glass Palette (delegates to UiTheme)
+    private static readonly Color BgDim = UiTheme.BgDimTint;
+    private static readonly Color ModalBg = UiTheme.ModalBg;
+    private static readonly Color HeaderBg = UiTheme.HeaderBg;
+    private static readonly Color TabStripBg = UiTheme.TabStripBg;
+    private static readonly Color CardBg = UiTheme.CardBg;
+    private static readonly Color CardBgElevated = UiTheme.CardBgElevated;
+    private static readonly Color RowAltBg = UiTheme.RowAltBg;
+    private static readonly Color TrackBg = UiTheme.TrackBg;
 
-    private static readonly Color GoldPrimary = new(0.89f, 0.72f, 0.36f);
-    private static readonly Color GoldBright = new(0.96f, 0.84f, 0.52f);
-    private static readonly Color GoldBorder = new(0.76f, 0.60f, 0.28f, 0.85f);
-    private static readonly Color SubtleBorder = new(0.22f, 0.25f, 0.33f, 0.78f);
+    private static readonly Color GoldPrimary = UiTheme.GoldPrimary;
+    private static readonly Color GoldBright = UiTheme.GoldBright;
+    private static readonly Color GoldBorder = UiTheme.GoldBorder;
+    private static readonly Color SubtleBorder = UiTheme.BorderHairline;
 
-    private static readonly Color TextLight = new(0.95f, 0.93f, 0.88f);
-    private static readonly Color TextSub = new(0.64f, 0.67f, 0.75f);
-    private static readonly Color TextMuted = new(0.45f, 0.48f, 0.56f);
+    private static readonly Color TextLight = UiTheme.TextLight;
+    private static readonly Color TextSub = UiTheme.TextSub;
+    private static readonly Color TextMuted = UiTheme.TextMuted;
 
-    private static readonly Color WinGreen = new(0.29f, 0.78f, 0.53f);
-    private static readonly Color LossRed = new(0.88f, 0.36f, 0.36f);
-    private static readonly Color AccentBlue = new(0.35f, 0.69f, 0.88f);
-    private static readonly Color AccentPurple = new(0.67f, 0.49f, 0.88f);
-    private static readonly Color AccentAmber = new(0.91f, 0.62f, 0.28f);
+    private static readonly Color WinGreen = UiTheme.MintGreen;
+    private static readonly Color LossRed = UiTheme.RoseRed;
+    private static readonly Color AccentBlue = UiTheme.SkyCyan;
+    private static readonly Color AccentPurple = UiTheme.SoftViolet;
+    private static readonly Color AccentAmber = UiTheme.WarmAmber;
 
-    private static readonly StyleBoxEmpty EmptyFocusBox = new();
+    private static readonly StyleBoxEmpty EmptyFocusBox = UiTheme.EmptyFocusBox;
 
     public bool Visible => _rootControl != null && GodotObject.IsInstanceValid(_rootControl) && _rootControl.Visible;
 
@@ -109,7 +118,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         _liveSummary = summary;
         if (Visible && _activeTab == TabKind.CurrentRun && _selectedRun == null)
         {
-            Render();
+            Render(animateCharts: false);
         }
     }
 
@@ -130,6 +139,7 @@ internal sealed class AnalyticsOverlay : IDisposable
             _selectedRun = inspectedRun;
         }
         UpdateResponsiveModalSize();
+        HideSettingsPopover();
         _rootControl.Visible = true;
         if (_dirty || _cachedRuns == null)
         {
@@ -140,10 +150,19 @@ internal sealed class AnalyticsOverlay : IDisposable
             _consentOverlay.Visible = !_cfg.TelemetryPrompted && !string.IsNullOrWhiteSpace(_cfg.TelemetryEndpoint);
         }
         Render();
+        PlayOpenAnimation();
     }
 
     public void Close()
     {
+        HideSettingsPopover();
+        HideCardPreview();
+        _chartAnim.Reset();
+        if (_openTween != null && GodotObject.IsInstanceValid(_openTween))
+        {
+            _openTween.Kill();
+            _openTween = null;
+        }
         if (_consentOverlay != null && GodotObject.IsInstanceValid(_consentOverlay))
         {
             _consentOverlay.Visible = false;
@@ -152,6 +171,89 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             _rootControl.Visible = false;
         }
+    }
+
+    private void PlayOpenAnimation()
+    {
+        if (_modalPanel == null || !GodotObject.IsInstanceValid(_modalPanel) || _rootControl == null)
+        {
+            return;
+        }
+        try
+        {
+            if (_openTween != null && GodotObject.IsInstanceValid(_openTween))
+            {
+                _openTween.Kill();
+            }
+            _modalPanel.PivotOffset = _modalPanel.CustomMinimumSize * 0.5f;
+            _modalPanel.Scale = new Vector2(0.965f, 0.965f);
+            _modalPanel.Modulate = new Color(1f, 1f, 1f, 0.0f);
+            _openTween = _rootControl.CreateTween();
+            _openTween.SetParallel(true);
+            _openTween.SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            _openTween.TweenProperty(_modalPanel, "scale", Vector2.One, 0.18);
+            _openTween.TweenProperty(_modalPanel, "modulate:a", 1.0f, 0.18);
+        }
+        catch { }
+    }
+
+    private void HideSettingsPopover()
+    {
+        if (_settingsPopover != null && GodotObject.IsInstanceValid(_settingsPopover))
+        {
+            _settingsPopover.Visible = false;
+        }
+    }
+
+    private void HideCardPreview()
+    {
+        if (_cardPreviewPanel != null && GodotObject.IsInstanceValid(_cardPreviewPanel))
+        {
+            _cardPreviewPanel.Visible = false;
+        }
+    }
+
+    private void AttachCardHover(Control target, string cardId, string subText)
+    {
+        target.MouseFilter = Control.MouseFilterEnum.Pass;
+        string capturedId = cardId;
+        string capturedSub = subText;
+        target.MouseEntered += () => ShowCardPreview(capturedId, capturedSub, target);
+        target.MouseExited += HideCardPreview;
+    }
+
+    private void ShowCardPreview(string cardId, string subText, Control anchor)
+    {
+        if (_cardPreviewPanel == null || !GodotObject.IsInstanceValid(_cardPreviewPanel)
+            || _cardPreviewTex == null || _cardPreviewTitle == null || _cardPreviewSub == null)
+        {
+            return;
+        }
+        Texture2D? hd = NameResolver.GetCardPortrait(cardId, hd: true);
+        if (hd == null)
+        {
+            HideCardPreview();
+            return;
+        }
+        _cardPreviewTex.Texture = hd;
+        _cardPreviewTitle.Text = NameResolver.CardName(cardId);
+        _cardPreviewSub.Text = subText;
+        _cardPreviewPanel.Visible = true;
+
+        try
+        {
+            Vector2 vp = _cardPreviewPanel.GetViewport()?.GetVisibleRect().Size ?? new Vector2(1920f, 1080f);
+            Rect2 rect = anchor.GetGlobalRect();
+            float px = rect.Position.X + 260f;
+            if (px + 252f > vp.X - 24f)
+            {
+                px = MathF.Max(24f, rect.Position.X - 260f);
+            }
+            float py = rect.Position.Y - 90f;
+            py = Math.Clamp(py, 24f, MathF.Max(24f, vp.Y - 264f));
+            _cardPreviewPanel.Position = new Vector2(px, py);
+        }
+        catch { }
     }
 
     public void Toggle(bool inRun)
@@ -243,12 +345,24 @@ internal sealed class AnalyticsOverlay : IDisposable
             Color = BgDim,
             MouseFilter = Control.MouseFilterEnum.Stop,
         };
+        ShaderMaterial? blurMat = UiTheme.CreateBackdropBlurMaterial();
+        if (blurMat != null)
+        {
+            dim.Material = blurMat;
+        }
         dim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         dim.GuiInput += ev =>
         {
             if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
             {
-                Close();
+                if (_settingsPopover != null && _settingsPopover.Visible)
+                {
+                    HideSettingsPopover();
+                }
+                else
+                {
+                    Close();
+                }
             }
         };
         full.AddChild(dim);
@@ -261,35 +375,51 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             CustomMinimumSize = new Vector2(1280, 780),
             MouseFilter = Control.MouseFilterEnum.Stop,
+            ClipChildren = CanvasItem.ClipChildrenMode.AndDraw,
         };
         StyleBoxFlat modalBox = new StyleBoxFlat
         {
             BgColor = ModalBg,
-            BorderColor = GoldBorder,
-            ShadowSize = 24,
-            ShadowColor = new Color(0f, 0f, 0f, 0.65f),
-            ShadowOffset = new Vector2(0f, 8f),
+            BorderColor = UiTheme.BorderStrong,
+            ShadowSize = 32,
+            ShadowColor = new Color(0f, 0f, 0f, 0.58f),
+            ShadowOffset = new Vector2(0f, 12f),
+            AntiAliasing = true,
         };
-        modalBox.SetBorderWidthAll(2);
-        modalBox.SetCornerRadiusAll(12);
+        modalBox.SetBorderWidthAll(1);
+        modalBox.SetCornerRadiusAll(16);
         modalBox.SetContentMarginAll(0);
         _modalPanel.AddThemeStyleboxOverride("panel", modalBox);
         center.AddChild(_modalPanel);
+
+        // Ambient Aurora gradient backdrop layer inside modal
+        ShaderMaterial? auroraMat = UiTheme.CreateAuroraBackdropMaterial();
+        if (auroraMat != null)
+        {
+            ColorRect aurora = new ColorRect
+            {
+                Material = auroraMat,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+                Color = Colors.White,
+            };
+            aurora.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+            _modalPanel.AddChild(aurora);
+        }
 
         VBoxContainer mainVBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
         mainVBox.AddThemeConstantOverride("separation", 0);
         _modalPanel.AddChild(mainVBox);
 
-        // 1. Edge-to-Edge Header Surface
+        // 1. Airy Frosted Header Surface (decluttered: 3 primary filters + Settings gear + Close)
         PanelContainer headerSurface = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         StyleBoxFlat headerBox = new StyleBoxFlat
         {
             BgColor = HeaderBg,
             BorderColor = SubtleBorder,
-            CornerRadiusTopLeft = 10,
-            CornerRadiusTopRight = 10,
+            CornerRadiusTopLeft = 16,
+            CornerRadiusTopRight = 16,
             BorderWidthBottom = 1,
-            ContentMarginLeft = 22,
+            ContentMarginLeft = 24,
             ContentMarginRight = 22,
             ContentMarginTop = 14,
             ContentMarginBottom = 14,
@@ -303,18 +433,19 @@ internal sealed class AnalyticsOverlay : IDisposable
 
         HBoxContainer brandGroup = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         brandGroup.AddThemeConstantOverride("separation", 10);
-        Panel accentBar = MakeAccentStick(4, 24, GoldBright);
+        Panel accentBar = MakeAccentStick(4, 22, GoldBright, radius: 2);
         accentBar.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         brandGroup.AddChild(accentBar);
         _brandTitleLabel = MakeLabel("", 20, GoldBright, bold: true);
         brandGroup.AddChild(_brandTitleLabel);
-        _brandSubLabel = MakeLabel("", 15, TextSub);
+        _brandSubLabel = MakeLabel("", 14, TextSub);
         _brandSubLabel.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
         brandGroup.AddChild(_brandSubLabel);
         header.AddChild(brandGroup);
 
         _vanillaBtn = MakeHeaderButton("", () =>
         {
+            HideSettingsPopover();
             _filter.VanillaOnly = !_filter.VanillaOnly;
             Render();
         });
@@ -322,6 +453,7 @@ internal sealed class AnalyticsOverlay : IDisposable
 
         _modeBtn = MakeHeaderButton("", () =>
         {
+            HideSettingsPopover();
             _filter.Mode = (RunModeFilter)(((int)_filter.Mode + 1) % 3);
             Render();
         });
@@ -329,28 +461,33 @@ internal sealed class AnalyticsOverlay : IDisposable
 
         _outcomeBtn = MakeHeaderButton("", () =>
         {
+            HideSettingsPopover();
             _filter.Outcome = (OutcomeFilter)(((int)_filter.Outcome + 1) % 3);
             Render();
         });
         header.AddChild(_outcomeBtn);
 
-        _telemetryBtn = MakeHeaderButton("", ToggleTelemetryOptIn);
-        header.AddChild(_telemetryBtn);
-
-        _langBtn = MakeHeaderButton("EN / 中文", ToggleLanguage);
-        _langBtn.TooltipText = "Switch language / 切换中英文界面";
-        header.AddChild(_langBtn);
-
-        _refreshBtn = MakeHeaderButton("", () =>
+        _settingsBtn = MakeHeaderButton("⚙", () =>
         {
-            _dirty = true;
-            TriggerAsyncReload();
+            if (_settingsPopover != null && GodotObject.IsInstanceValid(_settingsPopover))
+            {
+                _settingsPopover.Visible = !_settingsPopover.Visible;
+                if (_settingsPopover.Visible && _settingsBtn != null)
+                {
+                    Vector2 btnGlobal = _settingsBtn.GetGlobalRect().End;
+                    _settingsPopover.Position = new Vector2(
+                        MathF.Max(16f, btnGlobal.X - 244f),
+                        btnGlobal.Y + 8f);
+                }
+            }
         });
-        header.AddChild(_refreshBtn);
+        _settingsBtn.CustomMinimumSize = new Vector2(40, 32);
+        _settingsBtn.TooltipText = T("设置（数据贡献 / 语言 / 刷新）", "Settings (Telemetry / Language / Refresh)");
+        header.AddChild(_settingsBtn);
 
         Button closeBtn = MakeHeaderButton("×", Close, dangerHover: true);
         closeBtn.CustomMinimumSize = new Vector2(36, 32);
-        ApplyFont(closeBtn, 16, bold: true);
+        ApplyFont(closeBtn, 17, bold: true);
         header.AddChild(closeBtn);
 
         // 2. Underline Navigation Tab Strip
@@ -425,6 +562,8 @@ internal sealed class AnalyticsOverlay : IDisposable
         _contentBox.AddThemeConstantOverride("separation", 14);
         contentPad.AddChild(_contentBox);
 
+        BuildSettingsPopover(full);
+        BuildCardPreviewPopup(full);
         BuildConsentDialog(full);
 
         _rootControl = full;
@@ -456,7 +595,15 @@ internal sealed class AnalyticsOverlay : IDisposable
         }
         if (_refreshBtn != null && GodotObject.IsInstanceValid(_refreshBtn))
         {
-            _refreshBtn.Text = T("↻ 刷新", "↻ Refresh");
+            _refreshBtn.Text = T("↻ 刷新数据", "↻ Refresh Data");
+        }
+        if (_langBtn != null && GodotObject.IsInstanceValid(_langBtn))
+        {
+            _langBtn.Text = T("语言: 中文 / EN", "Lang: EN / 中文");
+        }
+        if (_settingsBtn != null && GodotObject.IsInstanceValid(_settingsBtn))
+        {
+            _settingsBtn.TooltipText = T("设置（数据贡献 / 语言 / 刷新）", "Settings (Telemetry / Language / Refresh)");
         }
         string[] tabNames =
         {
@@ -497,6 +644,110 @@ internal sealed class AnalyticsOverlay : IDisposable
         {
             Log.Warn("save telemetry config failed: " + e.Message);
         }
+    }
+
+    private void BuildSettingsPopover(Control full)
+    {
+        PanelContainer pop = new PanelContainer
+        {
+            Name = "SettingsPopover",
+            Visible = false,
+            CustomMinimumSize = new Vector2(244, 0),
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+        pop.AddThemeStyleboxOverride("panel", UiTheme.MakeFlatBox(
+            new Color(0.082f, 0.110f, 0.178f, 0.96f),
+            UiTheme.BorderStrong,
+            1,
+            12,
+            12,
+            12,
+            shadowSize: 18,
+            shadowColor: new Color(0f, 0f, 0f, 0.50f)));
+
+        VBoxContainer v = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        v.AddThemeConstantOverride("separation", 8);
+        pop.AddChild(v);
+
+        v.AddChild(MakeLabel(T("面板设置", "Preferences"), 12, TextMuted, bold: true));
+
+        _telemetryBtn = MakeHeaderButton("", ToggleTelemetryOptIn);
+        _telemetryBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _telemetryBtn.Alignment = HorizontalAlignment.Left;
+        v.AddChild(_telemetryBtn);
+
+        _langBtn = MakeHeaderButton("语言: 中文 / EN", () =>
+        {
+            ToggleLanguage();
+            HideSettingsPopover();
+        });
+        _langBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _langBtn.Alignment = HorizontalAlignment.Left;
+        v.AddChild(_langBtn);
+
+        _refreshBtn = MakeHeaderButton("", () =>
+        {
+            HideSettingsPopover();
+            _dirty = true;
+            TriggerAsyncReload();
+        });
+        _refreshBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _refreshBtn.Alignment = HorizontalAlignment.Left;
+        v.AddChild(_refreshBtn);
+
+        full.AddChild(pop);
+        _settingsPopover = pop;
+    }
+
+    private void BuildCardPreviewPopup(Control full)
+    {
+        PanelContainer p = new PanelContainer
+        {
+            Name = "CardHoverPreview",
+            Visible = false,
+            CustomMinimumSize = new Vector2(246, 0),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        p.AddThemeStyleboxOverride("panel", UiTheme.MakeFlatBox(
+            new Color(0.055f, 0.074f, 0.125f, 0.98f),
+            GoldBorder,
+            1,
+            12,
+            10,
+            10,
+            shadowSize: 22,
+            shadowColor: new Color(0f, 0f, 0f, 0.65f)));
+
+        VBoxContainer v = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        v.AddThemeConstantOverride("separation", 6);
+        p.AddChild(v);
+
+        PanelContainer imgFrame = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        imgFrame.AddThemeStyleboxOverride("panel", UiTheme.MakeFlatBox(new Color(0.04f, 0.05f, 0.08f, 1f), SubtleBorder, 1, 6, 1, 1));
+        _cardPreviewTex = new TextureRect
+        {
+            CustomMinimumSize = new Vector2(224, 168),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            TextureFilter = CanvasItem.TextureFilterEnum.LinearWithMipmapsAnisotropic,
+            Modulate = Colors.White,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        imgFrame.AddChild(_cardPreviewTex);
+        v.AddChild(imgFrame);
+
+        _cardPreviewTitle = MakeLabel("", 14, GoldBright, bold: true);
+        _cardPreviewTitle.HorizontalAlignment = HorizontalAlignment.Center;
+        _cardPreviewTitle.MouseFilter = Control.MouseFilterEnum.Ignore;
+        v.AddChild(_cardPreviewTitle);
+
+        _cardPreviewSub = MakeLabel("", 12, TextSub);
+        _cardPreviewSub.HorizontalAlignment = HorizontalAlignment.Center;
+        _cardPreviewSub.MouseFilter = Control.MouseFilterEnum.Ignore;
+        v.AddChild(_cardPreviewSub);
+
+        full.AddChild(p);
+        _cardPreviewPanel = p;
     }
 
     private void BuildConsentDialog(Control full)
@@ -652,19 +903,23 @@ internal sealed class AnalyticsOverlay : IDisposable
         catch { }
     }
 
-    private void Render()
+    private void Render(bool animateCharts = true)
     {
         if (_contentBox == null || !GodotObject.IsInstanceValid(_contentBox))
         {
             return;
         }
+        _chartAnim.Reset();
+        _chartAnim.Instant = !animateCharts;
         ClearChildren(_contentBox);
+        HideCardPreview();
         SyncHeaderControls();
 
         List<WhoCarriedSummary> allRuns = _cachedRuns ?? new List<WhoCarriedSummary>();
         _filter.Character = _activeTab switch
         {
             TabKind.CardPicks => _cardPicksCharacter,
+            TabKind.Playstyle => _playstyleCharacter,
             TabKind.History => _historyCharacter,
             _ => "ALL",
         };
@@ -675,6 +930,10 @@ internal sealed class AnalyticsOverlay : IDisposable
             if (_activeTab == TabKind.CardPicks)
             {
                 _cardPicksCharacter = "ALL";
+            }
+            else if (_activeTab == TabKind.Playstyle)
+            {
+                _playstyleCharacter = "ALL";
             }
             else if (_activeTab == TabKind.History)
             {
@@ -710,6 +969,10 @@ internal sealed class AnalyticsOverlay : IDisposable
             case TabKind.History:
                 RenderHistoryTab(report);
                 break;
+        }
+        if (_rootControl != null && GodotObject.IsInstanceValid(_rootControl))
+        {
+            _chartAnim.Start(_rootControl);
         }
     }
 
@@ -909,6 +1172,32 @@ internal sealed class AnalyticsOverlay : IDisposable
             .ThenByDescending(p => p.BlockGenerated)
             .ToList();
 
+        // Co-op team damage share Pie Chart card
+        if (target.HasCombatStats && target.IsMultiplayer && ranked.Count > 1 && target.TotalTeamDamage() > 0)
+        {
+            PanelContainer pieCard = UiTheme.MakeGlassCard(padH: 18, padV: 14);
+            VBoxContainer pieWrap = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            pieWrap.AddThemeConstantOverride("separation", 10);
+            pieCard.AddChild(pieWrap);
+            pieWrap.AddChild(MakeSectionHeader(T("全队伤害占比饼图", "Team Damage Share"), T($"总伤害 {teamDmg:N0}", $"Total {teamDmg:N0}"), GoldPrimary));
+
+            HBoxContainer pieBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            pieBody.AddThemeConstantOverride("separation", 24);
+            var teamSlices = ranked.Select(pl => (CharacterAccent(pl.Character), (double)Math.Max(0, pl.TotalDamage))).ToList();
+            pieBody.AddChild(UiCharts.MakePieChart(teamSlices, "", "", diameter: 140f, filledPie: true, anim: _chartAnim));
+
+            VBoxContainer leg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            leg.AddThemeConstantOverride("separation", 8);
+            foreach (PlayerRunStats pl in ranked)
+            {
+                double pct = 100.0 * pl.TotalDamage / teamDmg;
+                leg.AddChild(MakeLegendRow(CharacterAccent(pl.Character), $"{DisplayPlayerName(pl)} ({NameResolver.CharName(pl.Character)})", $"{pl.TotalDamage:N0} ({pct:0.0}%)"));
+            }
+            pieBody.AddChild(leg);
+            pieWrap.AddChild(pieBody);
+            _contentBox.AddChild(pieCard);
+        }
+
         HBoxContainer cardsRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         cardsRow.AddThemeConstantOverride("separation", 12);
         _contentBox.AddChild(cardsRow);
@@ -943,6 +1232,7 @@ internal sealed class AnalyticsOverlay : IDisposable
                 pHead.AddChild(MakeBadgePill($"#{idx + 1}", TextSub));
             }
             string meTag = p.IsMe && target.IsMultiplayer ? T(" (我)", " (You)") : "";
+            pHead.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCharacterIcon(p.Character), new Vector2(28, 28), 14, charAccent, "•"));
             pHead.AddChild(MakeLabel($"{DisplayPlayerName(p)}{meTag}", 17, isCarry ? GoldBright : TextLight, bold: true));
             pHead.AddChild(MakeBadgePill(NameResolver.CharName(p.Character), charAccent));
             if (p.Deaths > 0)
@@ -1024,31 +1314,66 @@ internal sealed class AnalyticsOverlay : IDisposable
                     12, TextMuted, wrap: true));
             }
 
-            // Top-5 Damage Sources
+            // Top-5 Damage Sources (Side-by-side: Filled Pie Chart + Big Crisp Card Portraits & Gradient Bars)
             if (p.DamageBySource.Count > 0)
             {
                 pv.AddChild(MakeDivider());
-                pv.AddChild(MakeSectionHeader(T("伤害来源前5", "Top 5 Damage Sources"), T("占总伤害比例", "Share of total damage"), AccentBlue));
-                foreach (var kv in p.DamageBySource.OrderByDescending(x => x.Value).Take(5))
+                pv.AddChild(MakeSectionHeader(T("伤害来源分布 (前 5 + 其他)", "Damage Sources (Top 5 + Other)"), T("悬停卡牌行可放大预览立绘", "Hover rows for HD art"), AccentBlue));
+
+                var top5 = p.DamageBySource.OrderByDescending(x => x.Value).Take(5).ToList();
+                int top5Sum = top5.Sum(x => x.Value);
+                int otherDmg = Math.Max(0, p.TotalDamage - top5Sum);
+                Color[] piePalette = { GoldBright, WinGreen, AccentBlue, AccentPurple, AccentAmber, TextMuted };
+                List<(Color Color, double Value)> srcSlices = new();
+                for (int si = 0; si < top5.Count; si++)
                 {
+                    srcSlices.Add((piePalette[si % piePalette.Length], top5[si].Value));
+                }
+                if (otherDmg > 0)
+                {
+                    srcSlices.Add((TextMuted, otherDmg));
+                }
+
+                HBoxContainer srcSplit = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                srcSplit.AddThemeConstantOverride("separation", 20);
+
+                if (ranked.Count <= 2)
+                {
+                    srcSplit.AddChild(UiCharts.MakePieChart(srcSlices, "", "", diameter: 146f, filledPie: true, anim: _chartAnim));
+                }
+
+                VBoxContainer srcList = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+                srcList.AddThemeConstantOverride("separation", 8);
+                for (int si = 0; si < top5.Count; si++)
+                {
+                    var kv = top5[si];
                     double spct = p.TotalDamage > 0 ? (double)kv.Value / p.TotalDamage : 0.0;
+                    Color sc = piePalette[si % piePalette.Length];
+
+                    PanelContainer rowWrap = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                    rowWrap.AddThemeStyleboxOverride("panel", MakeFlatBox(RowAltBg, Colors.Transparent, 0, 8, 8, 4));
                     HBoxContainer srcRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
                     srcRow.AddThemeConstantOverride("separation", 10);
-                    Label sName = MakeLabel(NameResolver.CardName(kv.Key), 13, TextLight);
-                    sName.CustomMinimumSize = new Vector2(150, 0);
+                    rowWrap.AddChild(srcRow);
+
+                    srcRow.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCardPortrait(kv.Key), new Vector2(56, 42), 6, sc, "⚔"));
+                    Label sName = MakeLabel(NameResolver.CardName(kv.Key), 13, TextLight, bold: si == 0);
+                    sName.CustomMinimumSize = new Vector2(138, 0);
                     srcRow.AddChild(sName);
 
-                    Control sBar = MakeSleekBar(spct, topAccent, 7f);
-                    sBar.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-                    sBar.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+                    Control sBar = MakeSleekBar(spct, sc, 10f);
                     srcRow.AddChild(sBar);
 
-                    Label sVal = MakeLabel($"{kv.Value:N0} ({100.0 * spct:0.0}%)", 12, TextSub);
-                    sVal.CustomMinimumSize = new Vector2(110, 0);
+                    Label sVal = MakeLabel($"{kv.Value:N0} ({100.0 * spct:0.0}%)", 12, si == 0 ? GoldBright : TextSub, bold: si == 0);
+                    sVal.CustomMinimumSize = new Vector2(112, 0);
                     sVal.HorizontalAlignment = HorizontalAlignment.Right;
                     srcRow.AddChild(sVal);
-                    pv.AddChild(srcRow);
+
+                    AttachCardHover(rowWrap, kv.Key, T($"累计伤害 {kv.Value:N0} ({100.0 * spct:0.0}%)", $"Total {kv.Value:N0} ({100.0 * spct:0.0}%)"));
+                    srcList.AddChild(rowWrap);
                 }
+                srcSplit.AddChild(srcList);
+                pv.AddChild(srcSplit);
             }
             cardsRow.AddChild(pCard);
         }
@@ -1091,7 +1416,30 @@ internal sealed class AnalyticsOverlay : IDisposable
             fBox.AddThemeConstantOverride("separation", 8);
             fCard.AddChild(fBox);
             int shownFights = Math.Min(18, target.Fights.Count);
-            fBox.AddChild(MakeSectionHeader(T("战斗伤害时间线", "Combat Damage Timeline"), T($"最近 {shownFights} 场", $"Last {shownFights} fights"), AccentBlue));
+            fBox.AddChild(MakeSectionHeader(T("战斗伤害时间线", "Combat Damage Timeline"), T($"最近 {shownFights} 场 · 金线输出 / 红线承伤", $"Last {shownFights} fights · Gold dmg / Red taken"), AccentBlue));
+
+            if (target.Fights.Count >= 2)
+            {
+                var recentFights = target.Fights.TakeLast(18).ToList();
+                int maxVal = Math.Max(20, recentFights.Max(fr => Math.Max(fr.DamageByPlayer.Values.Sum(), fr.DamageTakenByPlayer.Values.Sum())));
+                var dealtSeries = new LineSeries
+                {
+                    Name = T("输出", "Dealt"),
+                    Color = GoldBright,
+                    FillArea = true,
+                    Points = recentFights.Select(fr => ((double)fr.DamageByPlayer.Values.Sum(), (Color?)GoldBright)).ToList(),
+                };
+                var takenSeries = new LineSeries
+                {
+                    Name = T("承伤", "Taken"),
+                    Color = LossRed,
+                    FillArea = false,
+                    Points = recentFights.Select(fr => ((double)fr.DamageTakenByPlayer.Values.Sum(), (Color?)LossRed)).ToList(),
+                };
+                var xLabels = recentFights.Select(fr => $"F{fr.Floor}").ToList();
+                var yGuides = new (double, string)[] { (0, "0"), (maxVal * 0.5, $"{(int)(maxVal * 0.5)}"), (maxVal, $"{maxVal}") };
+                fBox.AddChild(UiCharts.MakeLineChart(new[] { dealtSeries, takenSeries }, xLabels, 0, maxVal, yGuides, height: 148f, anim: _chartAnim));
+            }
 
             int fIdx = 0;
             foreach (FightRecord fr in target.Fights.TakeLast(18))
@@ -1203,6 +1551,150 @@ internal sealed class AnalyticsOverlay : IDisposable
         kpiRow.AddChild(MakeKpiCard(T("联机胜率", "Co-op Win Rate"), FormatPct(r.CoopWins, r.CoopFinished), T($"{r.CoopWins} 胜 / {r.CoopFinished} 完赛局", $"{r.CoopWins} W / {r.CoopFinished} finished"), AccentBlue));
         kpiRow.AddChild(MakeKpiCard(T("平均层数 / 牌组", "Avg Floor / Deck"), T($"{r.AvgFloor:0.0} 层", $"Floor {r.AvgFloor:0.0}"), T($"平均卡组 {r.AvgDeckSize:0.0} 张", $"Avg deck {r.AvgDeckSize:0.0} cards"), AccentPurple));
 
+        // 2-Column Visual Trends Row (Rolling Win Rate Line Chart + Floor Trend Line Chart)
+        var finishedRecent = r.Runs
+            .Where(run => !string.Equals(run.Outcome, "IN_PROGRESS", StringComparison.OrdinalIgnoreCase))
+            .Take(40)
+            .Reverse()
+            .ToList();
+        if (finishedRecent.Count >= 3)
+        {
+            HBoxContainer trendSplit = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            trendSplit.AddThemeConstantOverride("separation", 14);
+            _contentBox.AddChild(trendSplit);
+
+            // Left: Rolling 10-run win rate change (%)
+            int window = Math.Min(10, Math.Max(3, finishedRecent.Count / 2));
+            List<(double Value, Color? PointColor)> wrPts = new();
+            List<string> wrLabels = new();
+            for (int i = 0; i < finishedRecent.Count; i++)
+            {
+                int start = Math.Max(0, i - window + 1);
+                int cnt = i - start + 1;
+                int winsInWin = 0;
+                for (int j = start; j <= i; j++)
+                {
+                    if (string.Equals(finishedRecent[j].Outcome, "VICTORY", StringComparison.OrdinalIgnoreCase)) winsInWin++;
+                }
+                double pct = 100.0 * winsInWin / cnt;
+                wrPts.Add((pct, pct >= 50.0 ? WinGreen : GoldBright));
+                wrLabels.Add(ShortDateShort(finishedRecent[i].StartedAt));
+            }
+            PanelContainer wrCard = UiTheme.MakeGlassCard(padH: 18, padV: 14);
+            VBoxContainer wrBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            wrBox.AddThemeConstantOverride("separation", 8);
+            wrCard.AddChild(wrBox);
+            wrBox.AddChild(MakeSectionHeader(
+                T("近期胜率变化折线", "Rolling Win Rate Trend"),
+                T($"近 {finishedRecent.Count} 局 · {window} 局滑动均值", $"Last {finishedRecent.Count} runs · {window}-run window"),
+                WinGreen));
+            wrBox.AddChild(UiCharts.MakeLineChart(
+                new[] { new LineSeries { Name = "WR", Color = WinGreen, FillArea = true, Points = wrPts } },
+                wrLabels,
+                0, 100,
+                new (double, string)[] { (0, "0%"), (50, "50%"), (100, "100%") },
+                height: 152f,
+                anim: _chartAnim));
+            trendSplit.AddChild(wrCard);
+
+            // Right: Floor reached trend (last 30 finished runs)
+            var floorRecent = finishedRecent.TakeLast(30).ToList();
+            int maxFl = Math.Max(48, floorRecent.Max(x => x.Floor));
+            var flPts = floorRecent.Select(run =>
+            {
+                bool isWin = string.Equals(run.Outcome, "VICTORY", StringComparison.OrdinalIgnoreCase);
+                return ((double)Math.Max(0, run.Floor), (Color?)(isWin ? WinGreen : LossRed));
+            }).ToList();
+            var flLabels = floorRecent.Select(run => ShortDateShort(run.StartedAt)).ToList();
+            PanelContainer flCard = UiTheme.MakeGlassCard(padH: 18, padV: 14);
+            VBoxContainer flBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            flBox.AddThemeConstantOverride("separation", 8);
+            flCard.AddChild(flBox);
+            flBox.AddChild(MakeSectionHeader(
+                T("近期抵达层数变化", "Recent Floor Trend"),
+                T($"近 {floorRecent.Count} 局 · 绿点胜利 / 红点失败", $"Last {floorRecent.Count} runs · Green W / Red L"),
+                AccentBlue));
+            flBox.AddChild(UiCharts.MakeLineChart(
+                new[] { new LineSeries { Name = "Floor", Color = AccentBlue, FillArea = true, Points = flPts } },
+                flLabels,
+                0, maxFl,
+                new (double, string)[] { (17, "17F"), (34, "34F"), (48, "48F") },
+                height: 152f,
+                anim: _chartAnim));
+            trendSplit.AddChild(flCard);
+        }
+
+        // 2-Column Pie Charts Row: Character Pick Distribution & Run Outcome Breakdown
+        if (r.CharacterStats.Count > 0)
+        {
+            HBoxContainer pieSplit = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            pieSplit.AddThemeConstantOverride("separation", 14);
+            _contentBox.AddChild(pieSplit);
+
+            // Character usage solid pie chart
+            PanelContainer cpCard = UiTheme.MakeGlassCard(padH: 18, padV: 14);
+            VBoxContainer cpBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            cpBox.AddThemeConstantOverride("separation", 10);
+            cpCard.AddChild(cpBox);
+            cpBox.AddChild(MakeSectionHeader(T("角色出场占比饼图", "Character Share"), T($"共 {r.FilteredRunsCount} 局", $"{r.FilteredRunsCount} runs"), GoldPrimary));
+
+            HBoxContainer cpBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            cpBody.AddThemeConstantOverride("separation", 20);
+            var topChars = r.CharacterStats.OrderByDescending(c => c.Total).Take(5).ToList();
+            int otherChars = Math.Max(0, r.CharacterStats.Sum(c => c.Total) - topChars.Sum(c => c.Total));
+            var chSlices = topChars.Select(c => (CharacterAccent(c.Character), (double)c.Total)).ToList();
+            if (otherChars > 0) chSlices.Add((TextMuted, otherChars));
+            cpBody.AddChild(UiCharts.MakePieChart(chSlices, "", "", diameter: 142f, filledPie: true, anim: _chartAnim));
+
+            VBoxContainer cLeg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            cLeg.AddThemeConstantOverride("separation", 7);
+            int totalAllChars = Math.Max(1, r.CharacterStats.Sum(c => c.Total));
+            foreach (CharacterStatRow cr in topChars)
+            {
+                cLeg.AddChild(MakeLegendRow(CharacterAccent(cr.Character), NameResolver.CharName(cr.Character), $"{cr.Total} ({FormatPct(cr.Total, totalAllChars)})"));
+            }
+            if (otherChars > 0)
+            {
+                cLeg.AddChild(MakeLegendRow(TextMuted, T("其他角色", "Others"), $"{otherChars} ({FormatPct(otherChars, totalAllChars)})"));
+            }
+            cpBody.AddChild(cLeg);
+            cpBox.AddChild(cpBody);
+            pieSplit.AddChild(cpCard);
+
+            // Outcome donut pie chart (Victory / Defeat / Abandoned)
+            int wins = r.Wins;
+            int abandoned = r.Runs.Count(run => string.Equals(run.Outcome, "ABANDONED", StringComparison.OrdinalIgnoreCase));
+            int defeats = Math.Max(0, r.FinishedRuns - wins - abandoned);
+            int otherOut = Math.Max(0, r.FilteredRunsCount - r.FinishedRuns);
+            PanelContainer opCard = UiTheme.MakeGlassCard(padH: 18, padV: 14);
+            VBoxContainer opBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            opBox.AddThemeConstantOverride("separation", 10);
+            opCard.AddChild(opBox);
+            opBox.AddChild(MakeSectionHeader(T("胜负结局占比饼图", "Outcome Distribution"), T($"完赛 {r.FinishedRuns} 局", $"{r.FinishedRuns} finished"), WinGreen));
+
+            HBoxContainer opBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            opBody.AddThemeConstantOverride("separation", 20);
+            opBody.AddChild(UiCharts.MakePieChart(
+                new (Color, double)[] { (WinGreen, wins), (LossRed, defeats), (AccentAmber, abandoned), (TextMuted, otherOut) },
+                FormatPct(wins, r.FinishedRuns),
+                T("总胜率", "Win Rate"),
+                diameter: 142f,
+                filledPie: false,
+                ringThickness: 20f,
+                anim: _chartAnim));
+
+            VBoxContainer oLeg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            oLeg.AddThemeConstantOverride("separation", 8);
+            int denom = Math.Max(1, r.FilteredRunsCount);
+            oLeg.AddChild(MakeLegendRow(WinGreen, T("胜利", "Victory"), $"{wins} ({FormatPct(wins, denom)})"));
+            oLeg.AddChild(MakeLegendRow(LossRed, T("阵亡", "Defeat"), $"{defeats} ({FormatPct(defeats, denom)})"));
+            if (abandoned > 0) oLeg.AddChild(MakeLegendRow(AccentAmber, T("放弃", "Abandoned"), $"{abandoned} ({FormatPct(abandoned, denom)})"));
+            if (otherOut > 0) oLeg.AddChild(MakeLegendRow(TextMuted, T("未完赛/退出", "Other"), $"{otherOut} ({FormatPct(otherOut, denom)})"));
+            opBody.AddChild(oLeg);
+            opBox.AddChild(opBody);
+            pieSplit.AddChild(opCard);
+        }
+
         // Character Winrates Table
         PanelContainer charCard = MakeCard();
         VBoxContainer charBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
@@ -1233,9 +1725,7 @@ internal sealed class AnalyticsOverlay : IDisposable
 
             HBoxContainer nameWrap = new HBoxContainer { CustomMinimumSize = new Vector2(180, 0) };
             nameWrap.AddThemeConstantOverride("separation", 8);
-            Panel dot = MakeAccentStick(8, 8, chAccent, radius: 4);
-            dot.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
-            nameWrap.AddChild(dot);
+            nameWrap.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCharacterIcon(cr.Character), new Vector2(30, 30), 15, chAccent, "•"));
             nameWrap.AddChild(MakeLabel(NameResolver.CharName(cr.Character), 14, TextLight, bold: true));
             row.AddChild(nameWrap);
 
@@ -1269,7 +1759,24 @@ internal sealed class AnalyticsOverlay : IDisposable
         VBoxContainer ascBox = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         ascBox.AddThemeConstantOverride("separation", 7);
         ascCard.AddChild(ascBox);
-        ascBox.AddChild(MakeSectionHeader(T("分进阶胜率", "Win Rate by Ascension"), T("从高到低 / 进阶分布", "Highest to lowest"), AccentBlue));
+        ascBox.AddChild(MakeSectionHeader(T("分进阶胜率变化", "Win Rate by Ascension"), T("A0 → 高进阶走势", "A0 → High Ascension"), AccentBlue));
+        var ascOrdered = r.AscensionStats.OrderBy(a => a.Ascension).ToList();
+        if (ascOrdered.Count >= 2)
+        {
+            var ascPts = ascOrdered.Select(a =>
+            {
+                double p = a.Finished > 0 ? 100.0 * a.Wins / a.Finished : 0.0;
+                return (p, (Color?)(p >= 50.0 ? WinGreen : AccentBlue));
+            }).ToList();
+            var ascLabels = ascOrdered.Select(a => $"A{a.Ascension}").ToList();
+            ascBox.AddChild(UiCharts.MakeLineChart(
+                new[] { new LineSeries { Name = "Asc", Color = AccentBlue, FillArea = true, Points = ascPts } },
+                ascLabels,
+                0, 100,
+                new (double, string)[] { (0, "0%"), (50, "50%"), (100, "100%") },
+                height: 130f,
+                anim: _chartAnim));
+        }
         foreach (AscensionStatRow ar in r.AscensionStats)
         {
             double wr = ar.Finished > 0 ? (double)ar.Wins / ar.Finished : 0.0;
@@ -1427,7 +1934,20 @@ internal sealed class AnalyticsOverlay : IDisposable
         sv.AddThemeConstantOverride("separation", 10);
         summaryCard.AddChild(sv);
 
-        GridContainer cTiles = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        HBoxContainer sumSplit = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        sumSplit.AddThemeConstantOverride("separation", 18);
+
+        int pickedEvents = Math.Max(0, r.CardChoiceEvents - r.CardSkippedEvents);
+        sumSplit.AddChild(UiCharts.MakePieChart(
+            new (Color, double)[] { (WinGreen, pickedEvents), (AccentBlue, r.CardSkippedEvents) },
+            FormatPct(pickedEvents, r.CardChoiceEvents),
+            T("选牌率", "Pick %"),
+            diameter: 112f,
+            filledPie: false,
+            ringThickness: 14f,
+            anim: _chartAnim));
+
+        GridContainer cTiles = new GridContainer { Columns = 4, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
         cTiles.AddThemeConstantOverride("h_separation", 10);
         cTiles.AddChild(MakeStatTile(T("选牌决策总次数", "Card Reward Picks"), $"{r.CardChoiceEvents:N0}", GoldBright));
         cTiles.AddChild(MakeStatTile(T("跳过选牌次数", "Skipped"), $"{r.CardSkippedEvents:N0}", AccentBlue));
@@ -1437,7 +1957,8 @@ internal sealed class AnalyticsOverlay : IDisposable
             $"{primaryCards.Count} / {otherCards.Count}",
             GoldPrimary,
             T($"共 {r.CardStats.Count} 张", $"{r.CardStats.Count} cards total")));
-        sv.AddChild(cTiles);
+        sumSplit.AddChild(cTiles);
+        sv.AddChild(sumSplit);
 
         if (r.TopUpgradedCards.Count > 0)
         {
@@ -1545,18 +2066,27 @@ internal sealed class AnalyticsOverlay : IDisposable
             int cIdx = 0;
             foreach (CardStatRow c in cards.Take(maxRows))
             {
-                Color barColor = c.PickRate >= 0.65 ? WinGreen : (c.PickRate >= 0.35 ? AccentBlue : AccentAmber);
+                // Calm tiered gradient colors with vivid visible progress bar
+                Color barColor = c.PickRate >= 0.60 ? GoldBright
+                    : c.PickRate >= 0.35 ? WinGreen
+                    : c.PickRate >= 0.15 ? AccentBlue
+                    : TextMuted;
                 PanelContainer rowPanel = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                rowPanel.AddThemeStyleboxOverride("panel", MakeFlatBox(cIdx % 2 == 0 ? RowAltBg : CardBg, Colors.Transparent, 0, 5, 10, 6));
+                rowPanel.AddThemeStyleboxOverride("panel", MakeFlatBox(cIdx % 2 == 0 ? RowAltBg : CardBg, Colors.Transparent, 0, 8, 10, 6));
                 cIdx++;
 
                 HBoxContainer row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-                row.AddThemeConstantOverride("separation", 10);
+                row.AddThemeConstantOverride("separation", 12);
                 rowPanel.AddChild(row);
 
-                Label nLbl = MakeLabel(NameResolver.CardName(c.CardId), 13, TextLight, bold: c.PickRate >= 0.65);
-                nLbl.CustomMinimumSize = new Vector2(showOriginBadge ? 190 : 240, 0);
+                // Crisp large 64x48 card portrait (full brightness, no murky mask)
+                row.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCardPortrait(c.CardId), new Vector2(64, 48), 6, barColor, "◆"));
+
+                Label nLbl = MakeLabel(NameResolver.CardName(c.CardId), 14, TextLight, bold: c.PickRate >= 0.60);
+                nLbl.CustomMinimumSize = new Vector2(showOriginBadge ? 124 : 174, 0);
                 row.AddChild(nLbl);
+
+                AttachCardHover(rowPanel, c.CardId, T($"抓取 {c.Picked} / 出现 {c.Offered} ({100.0 * c.PickRate:0.0}%)", $"Picked {c.Picked} / {c.Offered} ({100.0 * c.PickRate:0.0}%)"));
 
                 if (showOriginBadge)
                 {
@@ -1601,40 +2131,200 @@ internal sealed class AnalyticsOverlay : IDisposable
 
     private void RenderPlaystyleTab(AggregatedReport r)
     {
-        GridContainer grid2x2 = new GridContainer { Columns = 2, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        grid2x2.AddThemeConstantOverride("h_separation", 12);
-        grid2x2.AddThemeConstantOverride("v_separation", 12);
-        _contentBox!.AddChild(grid2x2);
+        // Dedicated per-tab character filter bar (isolated just like Card Picks & History)
+        PanelContainer filterCard = UiTheme.MakeGlassCard(padH: 16, padV: 10);
+        VBoxContainer filterWrap = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterWrap.AddThemeConstantOverride("separation", 8);
+        filterCard.AddChild(filterWrap);
 
-        // 1. Campfire Habits
-        PanelContainer restCard = MakeCard(accentTop: AccentAmber);
+        HBoxContainer filterHeader = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        filterHeader.AddThemeConstantOverride("separation", 10);
+        Panel fStick = MakeAccentStick(4, 16, GoldPrimary);
+        fStick.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        filterHeader.AddChild(fStick);
+        filterHeader.AddChild(MakeLabel(T("按角色筛选", "Filter by Character"), 14, TextLight, bold: true));
+        filterHeader.AddChild(new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        if (_playstyleCharacter != "ALL")
+        {
+            filterHeader.AddChild(MakeHeaderButton(T("显示全部角色", "Show All"), () =>
+            {
+                _playstyleCharacter = "ALL";
+                Render();
+            }));
+        }
+        filterWrap.AddChild(filterHeader);
+
+        HFlowContainer charFlow = new HFlowContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        charFlow.AddThemeConstantOverride("h_separation", 8);
+        charFlow.AddThemeConstantOverride("v_separation", 6);
+        charFlow.AddChild(MakeFilterChip(T("全部角色", "All Characters"), GoldPrimary, _playstyleCharacter == "ALL", () =>
+        {
+            _playstyleCharacter = "ALL";
+            Render();
+        }));
+        foreach (string ch in r.AvailableCharacters.Take(30))
+        {
+            string cap = ch;
+            bool sel = string.Equals(_playstyleCharacter, cap, StringComparison.OrdinalIgnoreCase);
+            charFlow.AddChild(MakeFilterChip(NameResolver.CharName(cap), CharacterAccent(cap), sel, () =>
+            {
+                _playstyleCharacter = cap;
+                Render();
+            }));
+        }
+        filterWrap.AddChild(charFlow);
+        _contentBox!.AddChild(filterCard);
+
+        // Row 1: 3 equal-width balanced Bento cards (ZERO empty black voids!)
+        HBoxContainer row1 = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        row1.AddThemeConstantOverride("separation", 14);
+        _contentBox.AddChild(row1);
+
+        // 1A. Campfire Habits Donut Card
+        PanelContainer restCard = UiTheme.MakeGlassCard(padH: 18, padV: 16);
+        restCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         VBoxContainer rv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        rv.AddThemeConstantOverride("separation", 10);
+        rv.AddThemeConstantOverride("separation", 12);
         restCard.AddChild(rv);
         rv.AddChild(MakeSectionHeader(
             T("火堆选择习惯", "Campfire Habits"),
-            T($"休息平均血线 {r.AvgHealHpPct:0.0}%", $"Avg Rest HP {r.AvgHealHpPct:0.0}%"),
+            T($"休息均血 {r.AvgHealHpPct:0.0}%", $"Avg HP {r.AvgHealHpPct:0.0}%"),
             AccentAmber));
         int totalRest = r.RestSmithCount + r.RestHealCount + r.RestOtherCount;
         if (totalRest == 0)
         {
-            rv.AddChild(MakeLabel(T("暂无火堆记录", "No campfire choices recorded"), 13, TextMuted));
+            rv.AddChild(MakeLabel(T("暂无火堆记录", "No campfire choices"), 13, TextMuted));
         }
         else
         {
-            rv.AddChild(MakeLabeledBarRow(T("锻造 (升级)", "Smith (Upgrade)"), T($"{r.RestSmithCount} 次 ({FormatPct(r.RestSmithCount, totalRest)})", $"{r.RestSmithCount} ({FormatPct(r.RestSmithCount, totalRest)})"), (double)r.RestSmithCount / totalRest, GoldBright));
-            rv.AddChild(MakeLabeledBarRow(T("休息 (回血)", "Rest (Heal)"), T($"{r.RestHealCount} 次 ({FormatPct(r.RestHealCount, totalRest)})", $"{r.RestHealCount} ({FormatPct(r.RestHealCount, totalRest)})"), (double)r.RestHealCount / totalRest, WinGreen));
+            HBoxContainer rBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            rBody.AddThemeConstantOverride("separation", 16);
+            string smithPct = FormatPct(r.RestSmithCount, totalRest);
+            rBody.AddChild(UiCharts.MakePieChart(
+                new (Color, double)[]
+                {
+                    (GoldBright, r.RestSmithCount),
+                    (WinGreen, r.RestHealCount),
+                    (AccentBlue, r.RestOtherCount),
+                },
+                smithPct,
+                T("锻造比例", "Smith"),
+                diameter: 128f,
+                filledPie: false,
+                ringThickness: 17f,
+                anim: _chartAnim));
+
+            VBoxContainer rLeg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            rLeg.AddThemeConstantOverride("separation", 9);
+            rLeg.AddChild(MakeLegendRow(GoldBright, T("锻造 (升级)", "Smith"), $"{r.RestSmithCount:N0} ({smithPct})"));
+            rLeg.AddChild(MakeLegendRow(WinGreen, T("休息 (回血)", "Rest"), $"{r.RestHealCount:N0} ({FormatPct(r.RestHealCount, totalRest)})"));
             if (r.RestOtherCount > 0)
             {
-                rv.AddChild(MakeLabeledBarRow(T("其他选项", "Other Options"), T($"{r.RestOtherCount} 次 ({FormatPct(r.RestOtherCount, totalRest)})", $"{r.RestOtherCount} ({FormatPct(r.RestOtherCount, totalRest)})"), (double)r.RestOtherCount / totalRest, AccentBlue));
+                rLeg.AddChild(MakeLegendRow(AccentBlue, T("其他选项", "Other"), $"{r.RestOtherCount:N0} ({FormatPct(r.RestOtherCount, totalRest)})"));
             }
+            rBody.AddChild(rLeg);
+            rv.AddChild(rBody);
         }
-        grid2x2.AddChild(restCard);
+        row1.AddChild(restCard);
 
-        // 2. Map Pathing
-        PanelContainer mapCard = MakeCard(accentTop: AccentBlue);
+        // 1B. Shop Spending Donut Card
+        PanelContainer shopCard = UiTheme.MakeGlassCard(padH: 18, padV: 16);
+        shopCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        VBoxContainer shv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        shv.AddThemeConstantOverride("separation", 12);
+        shopCard.AddChild(shv);
+        int totalShop = r.ShopBuyCounts.Sum(x => x.Count);
+        shv.AddChild(MakeSectionHeader(
+            T("商店消费结构", "Shop Spending"),
+            T($"共 {totalShop:N0} 次", $"{totalShop:N0} buys"),
+            GoldPrimary));
+        if (totalShop == 0)
+        {
+            shv.AddChild(MakeLabel(T("暂无商店购买记录", "No shop purchases"), 13, TextMuted));
+        }
+        else
+        {
+            List<(Color Color, double Value)> shopSlices = new();
+            VBoxContainer sLeg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            sLeg.AddThemeConstantOverride("separation", 8);
+            foreach (NameCountRow sb in r.ShopBuyCounts.Take(4))
+            {
+                Color c = sb.Name.Equals("Relic", StringComparison.OrdinalIgnoreCase) ? GoldBright
+                    : sb.Name.Equals("Potion", StringComparison.OrdinalIgnoreCase) ? WinGreen
+                    : sb.Name.Equals("Removal", StringComparison.OrdinalIgnoreCase) ? LossRed
+                    : AccentBlue;
+                shopSlices.Add((c, sb.Count));
+                sLeg.AddChild(MakeLegendRow(c, NameResolver.ShopKindName(sb.Name), $"{sb.Count:N0} ({FormatPct(sb.Count, totalShop)})"));
+            }
+            HBoxContainer sBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            sBody.AddThemeConstantOverride("separation", 16);
+            sBody.AddChild(UiCharts.MakePieChart(shopSlices, $"{totalShop:N0}", T("总购买", "Total"), diameter: 128f, filledPie: false, ringThickness: 17f, anim: _chartAnim));
+            sBody.AddChild(sLeg);
+            shv.AddChild(sBody);
+        }
+        row1.AddChild(shopCard);
+
+        // 1C. Combat Card Play Mix (Segmented Bar + 3 Mini KPIs)
+        PanelContainer cbtCard = UiTheme.MakeGlassCard(padH: 18, padV: 16);
+        cbtCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        VBoxContainer cbv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        cbv.AddThemeConstantOverride("separation", 14);
+        cbtCard.AddChild(cbv);
+        cbv.AddChild(MakeSectionHeader(
+            T("战斗出牌构成", "Combat Card Mix"),
+            r.TotalCardsPlayed > 0
+                ? T($"实时 {r.CombatStatsRunCount} 局 · {r.TotalCardsPlayed:N0} 张", $"{r.CombatStatsRunCount} live · {r.TotalCardsPlayed:N0}")
+                : T("实时录制积累", "Live runs"),
+            AccentPurple));
+        if (r.TotalCardsPlayed == 0)
+        {
+            cbv.AddChild(MakeLabel(
+                T("当前筛选角色暂无实时战斗记录（原生存档不含出牌明细，用该角色开局后自动累计）。",
+                  "No live combat breakdown for this character yet (play a run to start recording)."),
+                13, TextMuted, wrap: true));
+        }
+        else
+        {
+            HBoxContainer cBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            cBody.AddThemeConstantOverride("separation", 16);
+            cBody.AddChild(UiCharts.MakePieChart(
+                new (Color, double)[]
+                {
+                    (LossRed, r.TotalAttacksPlayed),
+                    (AccentBlue, r.TotalSkillsPlayed),
+                    (GoldBright, r.TotalPowersPlayed),
+                },
+                "",
+                "",
+                diameter: 128f,
+                filledPie: true,
+                anim: _chartAnim));
+
+            VBoxContainer cLeg = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            cLeg.AddThemeConstantOverride("separation", 9);
+            cLeg.AddChild(MakeLegendRow(LossRed, T("攻击牌", "Attacks"), $"{r.TotalAttacksPlayed:N0} ({FormatPct(r.TotalAttacksPlayed, r.TotalCardsPlayed)})"));
+            cLeg.AddChild(MakeLegendRow(AccentBlue, T("技能牌", "Skills"), $"{r.TotalSkillsPlayed:N0} ({FormatPct(r.TotalSkillsPlayed, r.TotalCardsPlayed)})"));
+            cLeg.AddChild(MakeLegendRow(GoldBright, T("能力牌", "Powers"), $"{r.TotalPowersPlayed:N0} ({FormatPct(r.TotalPowersPlayed, r.TotalCardsPlayed)})"));
+            cBody.AddChild(cLeg);
+            cbv.AddChild(cBody);
+
+            cbv.AddChild(MakeLabel(
+                T("注：原生 .run 存档不含逐牌明细，此卡统计安装本模组后的实时录制局。",
+                  "Note: Native .run saves lack card-play counts; tracks live recorded runs only."),
+                11, TextMuted, wrap: true));
+        }
+        row1.AddChild(cbtCard);
+
+        // Row 2: Balanced 2-Column Content Cards (Map Pathing with Icons | Top 8 Damage Cards with Portraits)
+        HBoxContainer row2 = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        row2.AddThemeConstantOverride("separation", 14);
+        _contentBox.AddChild(row2);
+
+        // 2A. Map Pathing Card with Vector Room Icons
+        PanelContainer mapCard = UiTheme.MakeGlassCard(padH: 18, padV: 16);
+        mapCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         VBoxContainer mv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        mv.AddThemeConstantOverride("separation", 8);
+        mv.AddThemeConstantOverride("separation", 10);
         mapCard.AddChild(mv);
         int totalRooms = r.MapRoomCounts.Sum(x => x.Count);
         mv.AddChild(MakeSectionHeader(T("地图路线倾向", "Map Pathing"), T($"共 {totalRooms:N0} 层记录", $"{totalRooms:N0} rooms"), AccentBlue));
@@ -1644,84 +2334,104 @@ internal sealed class AnalyticsOverlay : IDisposable
         }
         else
         {
+            var mapSlices = r.MapRoomCounts.Select(mr => (RoomAccent(mr.Name), (double)mr.Count)).ToList();
+            HBoxContainer mapBody = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+            mapBody.AddThemeConstantOverride("separation", 18);
+            mapBody.AddChild(UiCharts.MakePieChart(mapSlices, "", "", diameter: 148f, filledPie: true, anim: _chartAnim));
+
+            VBoxContainer mapList = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+            mapList.AddThemeConstantOverride("separation", 9);
             foreach (NameCountRow mr in r.MapRoomCounts)
             {
-                mv.AddChild(MakeLabeledBarRow(
-                    NameResolver.RoomName(mr.Name),
-                    T($"{mr.Count} 层 ({FormatPct(mr.Count, totalRooms)})", $"{mr.Count} ({FormatPct(mr.Count, totalRooms)})"),
-                    (double)mr.Count / totalRooms,
-                    RoomAccent(mr.Name)));
+                Color rc = RoomAccent(mr.Name);
+                HBoxContainer mRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                mRow.AddThemeConstantOverride("separation", 8);
+                mRow.AddChild(UiCharts.MakeRoomIcon(mr.Name, rc, 18f));
+                Label rn = MakeLabel(NameResolver.RoomName(mr.Name), 13, TextLight);
+                rn.CustomMinimumSize = new Vector2(74, 0);
+                mRow.AddChild(rn);
+                mRow.AddChild(UiCharts.MakeGradientBar((double)mr.Count / totalRooms, UiTheme.Tint(rc, 0.56f, TrackBg), rc, 10f, anim: _chartAnim));
+                Label rvLbl = MakeLabel($"{mr.Count:N0} ({FormatPct(mr.Count, totalRooms)})", 12, TextSub);
+                rvLbl.CustomMinimumSize = new Vector2(96, 0);
+                rvLbl.HorizontalAlignment = HorizontalAlignment.Right;
+                mRow.AddChild(rvLbl);
+                mapList.AddChild(mRow);
             }
+            mapBody.AddChild(mapList);
+            mv.AddChild(mapBody);
         }
-        grid2x2.AddChild(mapCard);
+        row2.AddChild(mapCard);
 
-        // 3. Shop Spending
-        PanelContainer shopCard = MakeCard(accentTop: GoldPrimary);
-        VBoxContainer shv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        shv.AddThemeConstantOverride("separation", 8);
-        shopCard.AddChild(shv);
-        int totalShop = r.ShopBuyCounts.Sum(x => x.Count);
-        shv.AddChild(MakeSectionHeader(T("商店消费结构", "Shop Spending"), T($"共 {totalShop:N0} 次购买", $"{totalShop:N0} purchases"), GoldPrimary));
-        if (totalShop == 0)
+        // 2B. Top 8 Damage Cards with Native STS2 Card Portraits
+        PanelContainer dmgCard = UiTheme.MakeGlassCard(padH: 18, padV: 16);
+        dmgCard.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        VBoxContainer dv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        dv.AddThemeConstantOverride("separation", 8);
+        dmgCard.AddChild(dv);
+        dv.AddChild(MakeSectionHeader(
+            T("王牌单卡 TOP 8", "Top 8 Damage Cards"),
+            r.TopDamageCards.Count > 0 ? T($"累计伤害排行 · {r.CombatStatsRunCount} 局", $"Total dmg · {r.CombatStatsRunCount} runs") : T("实时录制积累", "Live runs"),
+            GoldPrimary));
+        if (r.TopDamageCards.Count == 0)
         {
-            shv.AddChild(MakeLabel(T("暂无商店购买记录", "No shop purchases recorded"), 13, TextMuted));
-        }
-        else
-        {
-            foreach (NameCountRow sb in r.ShopBuyCounts)
-            {
-                Color c = sb.Name.Equals("Relic", StringComparison.OrdinalIgnoreCase) ? GoldBright
-                    : sb.Name.Equals("Potion", StringComparison.OrdinalIgnoreCase) ? WinGreen
-                    : sb.Name.Equals("Removal", StringComparison.OrdinalIgnoreCase) ? LossRed
-                    : AccentBlue;
-                shv.AddChild(MakeLabeledBarRow(
-                    NameResolver.ShopKindName(sb.Name),
-                    T($"{sb.Count} 次 ({FormatPct(sb.Count, totalShop)})", $"{sb.Count} ({FormatPct(sb.Count, totalShop)})"),
-                    (double)sb.Count / totalShop,
-                    c));
-            }
-        }
-        grid2x2.AddChild(shopCard);
-
-        // 4. Combat Card Play Mix & Top Damage Cards
-        PanelContainer cbtCard = MakeCard(accentTop: AccentPurple);
-        VBoxContainer cbv = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        cbv.AddThemeConstantOverride("separation", 8);
-        cbtCard.AddChild(cbv);
-        cbv.AddChild(MakeSectionHeader(
-            T("战斗出牌构成与王牌单卡", "Combat Card Mix & Top Damage"),
-            r.TotalCardsPlayed > 0
-                ? T($"统计 {r.CombatStatsRunCount} 局 · {r.TotalCardsPlayed:N0} 张", $"{r.CombatStatsRunCount} runs · {r.TotalCardsPlayed:N0} cards")
-                : T("实时录制积累", "Live runs"),
-            AccentPurple));
-        if (r.TotalCardsPlayed == 0)
-        {
-            cbv.AddChild(MakeLabel(
-                T("暂无详细战斗统计（使用本模组进行战斗后会自动记录每张牌的输出构成）。",
-                  "No live combat stats yet (play runs with SpireStyleRecorder enabled to track per-card combat breakdown)."),
+            dv.AddChild(MakeLabel(
+                T("当前筛选角色暂无王牌单卡数据，开始一局实时战斗后会自动收录。",
+                  "No top damage cards yet for this character."),
                 13, TextMuted, wrap: true));
         }
         else
         {
-            cbv.AddChild(MakeLabeledBarRow(T("攻击牌", "Attacks"), FormatPct(r.TotalAttacksPlayed, r.TotalCardsPlayed), (double)r.TotalAttacksPlayed / r.TotalCardsPlayed, LossRed));
-            cbv.AddChild(MakeLabeledBarRow(T("技能牌", "Skills"), FormatPct(r.TotalSkillsPlayed, r.TotalCardsPlayed), (double)r.TotalSkillsPlayed / r.TotalCardsPlayed, AccentBlue));
-            cbv.AddChild(MakeLabeledBarRow(T("能力牌", "Powers"), FormatPct(r.TotalPowersPlayed, r.TotalCardsPlayed), (double)r.TotalPowersPlayed / r.TotalCardsPlayed, GoldBright));
-
-            if (r.TopDamageCards.Count > 0)
+            int maxCardDmg = Math.Max(1, r.TopDamageCards[0].Count);
+            int rk = 1;
+            foreach (NameCountRow dc in r.TopDamageCards.Take(8))
             {
-                cbv.AddChild(MakeDivider());
-                int maxCardDmg = Math.Max(1, r.TopDamageCards[0].Count);
-                foreach (NameCountRow dc in r.TopDamageCards.Take(8))
-                {
-                    cbv.AddChild(MakeLabeledBarRow(
-                        NameResolver.CardName(dc.Name),
-                        T($"{dc.Count:N0} 伤", $"{dc.Count:N0} dmg"),
-                        (double)dc.Count / maxCardDmg,
-                        GoldPrimary));
-                }
+                Color endCol = rk <= 3 ? GoldBright : AccentAmber;
+                Color startCol = UiTheme.Tint(endCol, 0.52f, TrackBg);
+                PanelContainer dWrap = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                dWrap.AddThemeStyleboxOverride("panel", MakeFlatBox(RowAltBg, Colors.Transparent, 0, 8, 8, 4));
+                HBoxContainer dRow = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+                dRow.AddThemeConstantOverride("separation", 10);
+                dWrap.AddChild(dRow);
+
+                Label rkLbl = MakeLabel($"#{rk}", 12, rk <= 3 ? GoldBright : TextMuted, bold: rk <= 3);
+                rkLbl.CustomMinimumSize = new Vector2(24, 0);
+                dRow.AddChild(rkLbl);
+
+                dRow.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCardPortrait(dc.Name), new Vector2(60, 44), 6, endCol, "⚔"));
+
+                Label dn = MakeLabel(NameResolver.CardName(dc.Name), 13, TextLight, bold: rk <= 3);
+                dn.CustomMinimumSize = new Vector2(112, 0);
+                dRow.AddChild(dn);
+
+                dRow.AddChild(UiCharts.MakeGradientBar((double)dc.Count / maxCardDmg, startCol, endCol, 10f, anim: _chartAnim));
+
+                Label dvLbl = MakeLabel(T($"{dc.Count:N0} 伤", $"{dc.Count:N0}"), 12, rk <= 3 ? GoldBright : TextSub, bold: rk <= 3);
+                dvLbl.CustomMinimumSize = new Vector2(78, 0);
+                dvLbl.HorizontalAlignment = HorizontalAlignment.Right;
+                dRow.AddChild(dvLbl);
+
+                AttachCardHover(dWrap, dc.Name, T($"累计造成伤害 {dc.Count:N0}", $"Total damage {dc.Count:N0}"));
+                dv.AddChild(dWrap);
+                rk++;
             }
         }
-        grid2x2.AddChild(cbtCard);
+        row2.AddChild(dmgCard);
+    }
+
+    private static HBoxContainer MakeLegendRow(Color swatch, string label, string valueText)
+    {
+        HBoxContainer row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        row.AddThemeConstantOverride("separation", 8);
+        Panel dot = MakeAccentStick(10, 10, swatch, radius: 5);
+        dot.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        row.AddChild(dot);
+        Label l = MakeLabel(label, 12, TextLight);
+        l.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        row.AddChild(l);
+        Label v = MakeLabel(valueText, 12, TextSub, bold: true);
+        v.HorizontalAlignment = HorizontalAlignment.Right;
+        row.AddChild(v);
+        return row;
     }
 
     // ------------------------------------------------------------------
@@ -1803,31 +2513,8 @@ internal sealed class AnalyticsOverlay : IDisposable
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 MouseDefaultCursorShape = Control.CursorShape.PointingHand,
             };
-            StyleBoxFlat normalBox = new StyleBoxFlat
-            {
-                BgColor = CardBg,
-                BorderColor = SubtleBorder,
-                BorderWidthLeft = 4,
-                BorderWidthTop = 1,
-                BorderWidthRight = 1,
-                BorderWidthBottom = 1,
-                ContentMarginLeft = 0,
-                ContentMarginRight = 0,
-                ContentMarginTop = 0,
-                ContentMarginBottom = 0,
-            };
-            normalBox.SetCornerRadiusAll(7);
-            StyleBoxFlat hoverBox = new StyleBoxFlat
-            {
-                BgColor = CardBgElevated,
-                BorderColor = GoldBorder,
-                ContentMarginLeft = 0,
-                ContentMarginRight = 0,
-                ContentMarginTop = 0,
-                ContentMarginBottom = 0,
-            };
-            hoverBox.SetBorderWidthAll(1);
-            hoverBox.SetCornerRadiusAll(7);
+            StyleBoxFlat normalBox = UiTheme.MakeFlatBox(CardBg, SubtleBorder, 1, 10, 0, 0);
+            StyleBoxFlat hoverBox = UiTheme.MakeFlatBox(CardBgElevated, GoldBorder, 1, 10, 0, 0, shadowSize: 8, shadowColor: new Color(0f, 0f, 0f, 0.25f));
 
             rowBtn.AddThemeStyleboxOverride("normal", normalBox);
             rowBtn.AddThemeStyleboxOverride("hover", hoverBox);
@@ -1880,8 +2567,9 @@ internal sealed class AnalyticsOverlay : IDisposable
             SetChildrenIgnoreMouse(modPill);
             row.AddChild(modPill);
 
+            row.AddChild(UiTheme.MakeRoundedThumb(NameResolver.GetCharacterIcon(charId), new Vector2(30, 30), 15, chColor, "•"));
             Label chLbl = MakeLabel(NameResolver.CharName(charId), 14, chColor, bold: true);
-            chLbl.CustomMinimumSize = new Vector2(140, 0);
+            chLbl.CustomMinimumSize = new Vector2(124, 0);
             chLbl.MouseFilter = Control.MouseFilterEnum.Ignore;
             row.AddChild(chLbl);
 
@@ -1969,7 +2657,7 @@ internal sealed class AnalyticsOverlay : IDisposable
         return row;
     }
 
-    private static HBoxContainer MakeLabeledBarRow(string label, string valueText, double ratio, Color fill)
+    private HBoxContainer MakeLabeledBarRow(string label, string valueText, double ratio, Color fill)
     {
         HBoxContainer row = new HBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         row.AddThemeConstantOverride("separation", 10);
@@ -2006,31 +2694,19 @@ internal sealed class AnalyticsOverlay : IDisposable
         Color? accentLeft = null,
         Color? border = null,
         Color? bg = null,
-        int padH = 16,
-        int padV = 14)
+        int padH = 18,
+        int padV = 15)
     {
-        PanelContainer p = new PanelContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
-        if (accentTop.HasValue || accentLeft.HasValue)
+        // Plan A: eliminate harsh 4-sided neon borders; use airy frosted-glass hairline cards.
+        PanelContainer p = UiTheme.MakeGlassCard(
+            elevated: bg.HasValue && bg.Value.R > CardBg.R + 0.01f,
+            padH: padH,
+            padV: padV,
+            radius: 14,
+            subtleBorder: border ?? (accentLeft.HasValue ? new Color(accentLeft.Value.R, accentLeft.Value.G, accentLeft.Value.B, 0.34f) : null));
+        if (bg.HasValue && bg != CardBg && bg != CardBgElevated)
         {
-            StyleBoxFlat sb = new StyleBoxFlat
-            {
-                BgColor = bg ?? CardBg,
-                BorderColor = accentTop ?? accentLeft ?? GoldBorder,
-                BorderWidthTop = accentTop.HasValue ? 3 : 1,
-                BorderWidthLeft = accentLeft.HasValue ? 4 : 1,
-                BorderWidthRight = 1,
-                BorderWidthBottom = 1,
-                ContentMarginLeft = padH,
-                ContentMarginRight = padH,
-                ContentMarginTop = padV,
-                ContentMarginBottom = padV,
-            };
-            sb.SetCornerRadiusAll(8);
-            p.AddThemeStyleboxOverride("panel", sb);
-        }
-        else
-        {
-            p.AddThemeStyleboxOverride("panel", MakeFlatBox(bg ?? CardBg, border ?? SubtleBorder, 1, 8, padH, padV));
+            p.AddThemeStyleboxOverride("panel", UiTheme.MakeFlatBox(bg.Value, border ?? SubtleBorder, 1, 14, padH, padV, shadowSize: 12, shadowColor: new Color(0f, 0f, 0f, 0.28f)));
         }
         return p;
     }
@@ -2070,25 +2746,10 @@ internal sealed class AnalyticsOverlay : IDisposable
         return box;
     }
 
-    private static Control MakeSleekBar(double ratio, Color fill, float height = 8f)
+    private Control MakeSleekBar(double ratio, Color fill, float height = 10f)
     {
-        ProgressBar pb = new ProgressBar
-        {
-            MinValue = 0,
-            MaxValue = 100,
-            Value = Math.Clamp(ratio * 100.0, 0.0, 100.0),
-            ShowPercentage = false,
-            CustomMinimumSize = new Vector2(100, height),
-        };
-        int r = Math.Max(2, (int)MathF.Floor(height / 2f));
-        StyleBoxFlat bgBox = new StyleBoxFlat { BgColor = TrackBg, BorderColor = SubtleBorder };
-        bgBox.SetBorderWidthAll(1);
-        bgBox.SetCornerRadiusAll(r);
-        StyleBoxFlat fgBox = new StyleBoxFlat { BgColor = fill };
-        fgBox.SetCornerRadiusAll(r);
-        pb.AddThemeStyleboxOverride("background", bgBox);
-        pb.AddThemeStyleboxOverride("fill", fgBox);
-        return pb;
+        Color startCol = UiTheme.Tint(fill, 0.52f, TrackBg);
+        return UiCharts.MakeGradientBar(ratio, startCol, fill, height, anim: _chartAnim);
     }
 
     private static Label MakeLabel(string text, int size, Color color, bool bold = false, bool wrap = false)
@@ -2291,6 +2952,15 @@ internal sealed class AnalyticsOverlay : IDisposable
         return iso.Length > 16 ? iso.Substring(0, 16) : iso;
     }
 
+    private static string ShortDateShort(string iso)
+    {
+        if (DateTimeOffset.TryParse(iso, out var dto))
+        {
+            return dto.ToLocalTime().ToString("MM-dd");
+        }
+        return "";
+    }
+
     private static string FormatPct(double num, double den)
     {
         return den > 0 ? $"{(100.0 * num / den):0.0}%" : "-";
@@ -2307,6 +2977,7 @@ internal sealed class AnalyticsOverlay : IDisposable
 
     public void Dispose()
     {
+        _chartAnim.Reset();
         try
         {
             if (_layer != null && GodotObject.IsInstanceValid(_layer))

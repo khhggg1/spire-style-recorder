@@ -134,33 +134,35 @@ internal sealed class RecorderLoop : IDisposable
             };
             _badgeNormalBox = new StyleBoxFlat
             {
-                BgColor = new Color(0.067f, 0.075f, 0.102f, 0.88f),
-                BorderColor = new Color(0.29f, 0.78f, 0.53f, 0.72f),
-                ShadowSize = 8,
-                ShadowColor = new Color(0f, 0f, 0f, 0.45f),
-                ShadowOffset = new Vector2(0f, 2f),
-                ContentMarginLeft = 11,
-                ContentMarginRight = 11,
-                ContentMarginTop = 6,
-                ContentMarginBottom = 6,
+                BgColor = new Color(0.068f, 0.094f, 0.155f, 0.80f),
+                BorderColor = new Color(0.28f, 0.88f, 0.64f, 0.50f),
+                ShadowSize = 10,
+                ShadowColor = new Color(0f, 0f, 0f, 0.36f),
+                ShadowOffset = new Vector2(0f, 3f),
+                ContentMarginLeft = 14,
+                ContentMarginRight = 14,
+                ContentMarginTop = 7,
+                ContentMarginBottom = 7,
+                AntiAliasing = true,
             };
             _badgeNormalBox.SetBorderWidthAll(1);
-            _badgeNormalBox.SetCornerRadiusAll(8);
+            _badgeNormalBox.SetCornerRadiusAll(18);
 
             _badgeHoverBox = new StyleBoxFlat
             {
-                BgColor = new Color(0.102f, 0.114f, 0.153f, 0.96f),
-                BorderColor = new Color(0.96f, 0.84f, 0.52f, 0.95f),
-                ShadowSize = 10,
-                ShadowColor = new Color(0f, 0f, 0f, 0.55f),
-                ShadowOffset = new Vector2(0f, 3f),
-                ContentMarginLeft = 11,
-                ContentMarginRight = 11,
-                ContentMarginTop = 6,
-                ContentMarginBottom = 6,
+                BgColor = new Color(0.110f, 0.148f, 0.232f, 0.92f),
+                BorderColor = new Color(0.95f, 0.80f, 0.44f, 0.78f),
+                ShadowSize = 14,
+                ShadowColor = new Color(0.95f, 0.80f, 0.44f, 0.18f),
+                ShadowOffset = new Vector2(0f, 4f),
+                ContentMarginLeft = 14,
+                ContentMarginRight = 14,
+                ContentMarginTop = 7,
+                ContentMarginBottom = 7,
+                AntiAliasing = true,
             };
             _badgeHoverBox.SetBorderWidthAll(1);
-            _badgeHoverBox.SetCornerRadiusAll(8);
+            _badgeHoverBox.SetCornerRadiusAll(18);
 
             _badgePanel.AddThemeStyleboxOverride("panel", _badgeNormalBox);
             _badgePanel.MouseEntered += () =>

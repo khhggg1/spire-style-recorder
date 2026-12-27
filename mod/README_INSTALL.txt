@@ -1,4 +1,4 @@
-SpireStyleRecorder v2.2.2 - Run & Style Analytics for Slay the Spire 2
+SpireStyleRecorder v2.3.0 - Run & Style Analytics for Slay the Spire 2
 Author: BuxiangYaojing | Target Game Version: v0.115.0 | License: MIT
 ========================================================================
 
@@ -15,13 +15,13 @@ Author: BuxiangYaojing | Target Game Version: v0.115.0 | License: MIT
 - Toggle Analytics Center: Press `F7`, or click "◆ Run & Style Analytics" on the Main Menu / "◆ Stats" on the in-run Top Bar.
 - Toggle Status Badge: Press `F12`.
 - Move Status Badge: Left-click and drag anywhere on screen (position is saved automatically).
-- Auto EN/ZH Bilingual UI: Automatically matches your game language (English / Simplified Chinese). Click the `EN / 中文` button in the overlay header at any time to switch languages instantly.
-- Five Analytics Tabs:
-  1. This Run (Who Carried): Real-time & post-run damage shares, block, damage taken, healing, kills, block broken, top-5 damage sources, co-op awards, combat timeline, and per-card deck damage.
-  2. Overview: Overall/Solo/Co-op win rates, character & ascension breakdowns, and co-op teammate leaderboard.
-  3. Card Picks: Splits Class Cards vs. Other Cards (Colorless / Cross-Class / Event / Special), pick rates, offered counts, skip rates, and most upgraded/removed cards.
-  4. Playstyle: Campfire Smith vs. Rest ratios, map pathing preferences, shop spending mix, and combat card-type breakdown.
-  5. History: Merges native `.run` history with live mod-recorded runs; filter by Vanilla Only / Include Modded, Solo / Co-op, and Outcome.
+- Auto EN/ZH Bilingual UI: Automatically matches your game language (English / Simplified Chinese). Click the `⚙` settings icon in the overlay header at any time to switch languages, toggle telemetry, or refresh.
+- Five Analytics Tabs (Frosted-Glass Bento UI + Smooth GPU Chart Animations):
+  1. This Run (Who Carried): Team & Top-5 damage pie charts, crisp enlarged card portraits, combat output/taken dual line chart, block, healing, kills, block broken, co-op awards, and per-card deck damage.
+  2. Overview: 10-run rolling win rate line chart, last-30 floor trend line, character share pie & outcome donut, character icons, ascension win rate curve (A0 -> An), and co-op teammate leaderboard.
+  3. Card Picks: Pick/skip donut, splits Class Cards vs. Other Cards (Colorless / Cross-Class / Event / Special), crisp 64x48 card portraits with 224x168 HD hover preview, tiered gradient bars, Fool beta-art & automatic offline mod .pck portrait/icon indexing.
+  4. Playstyle: 3+2 Bento layout with independent character filter, campfire/shop donuts, combat mix & map pathing pies with vector room icons, and Top-8 damage cards with portraits.
+  5. History: Merges native `.run` history with live mod-recorded runs; character icons and independent filters for Vanilla Only / Include Modded, Solo / Co-op, Outcome, and Character.
 
 3. CO-OP SAFETY & COMPATIBILITY
 -------------------------------
@@ -32,6 +32,6 @@ Author: BuxiangYaojing | Target Game Version: v0.115.0 | License: MIT
 
 4. PRIVACY & OPTIONAL TELEMETRY (OFF BY DEFAULT)
 ------------------------------------------------
-- First launch shows an opt-in dialog (OFF by default). You can toggle Telemetry ON/OFF anytime from the overlay header.
+- First launch shows an opt-in dialog (OFF by default). You can toggle Telemetry ON/OFF anytime from the `⚙` settings menu in the overlay header.
 - When enabled, uploads a small (~5-15 KB) compressed anonymous run & card-pick summary after finished vanilla runs. Never collects usernames, Steam IDs, friend lists, or local paths.
 - Local config & runs directory: `%LOCALAPPDATA%\SpireStyle\` (mod updates never overwrite your settings or badge position).

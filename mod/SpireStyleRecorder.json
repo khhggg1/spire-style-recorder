@@ -3,7 +3,7 @@
   "name": "SpireStyleRecorder - Run & Style Analytics",
   "author": "BuxiangYaojing",
   "description": "Solo & Co-op Who-Carried stats, full run history win rates, class vs. other card pick rates, and playstyle analytics for Slay the Spire 2 (F7 / Main Menu / Top Bar). Auto EN/ZH bilingual UI with S/L resume and optional anonymous telemetry. Co-op safe.",
-  "version": "2.2.2",
+  "version": "2.3.0",
   "has_pck": false,
   "has_dll": true,
   "dependencies": [],

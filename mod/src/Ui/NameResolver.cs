@@ -20,11 +20,21 @@ internal static class NameResolver
     private static readonly ConcurrentDictionary<string, string> _monsters = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ConcurrentDictionary<string, string> _potions = new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly ConcurrentDictionary<string, CardModel> _cardModels = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, CharacterModel> _charModels = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, RelicModel> _relicModels = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D?> _cardPortraitCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D?> _cardBigPortraitCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D?> _charIconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly System.Collections.Generic.Dictionary<string, Texture2D?> _relicIconCache = new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly object _zhLock = new();
     private static readonly object _enLock = new();
     private static readonly object _poolLock = new();
+    private static readonly object _assetLock = new();
     private static volatile ZhLocalizationIndex? _diskIndexZh;
     private static volatile ZhLocalizationIndex? _diskIndexEn;
+    private static volatile ModAssetIndex? _modAssets;
     private static volatile bool _poolsLoaded;
     private static volatile bool _gameIsChinese = true;
     private static readonly CardPoolIndex _cardPools = new();
@@ -41,6 +51,13 @@ internal static class NameResolver
         _chars.Clear();
         _monsters.Clear();
         _potions.Clear();
+        _cardModels.Clear();
+        _charModels.Clear();
+        _relicModels.Clear();
+        _cardPortraitCache.Clear();
+        _cardBigPortraitCache.Clear();
+        _charIconCache.Clear();
+        _relicIconCache.Clear();
         _cardPools.ClearLive();
 
         try
@@ -60,13 +77,17 @@ internal static class NameResolver
                         {
                             _cards[id] = ZhLocalizationIndex.StripTags(cm.Title);
                         }
+                        _cardModels[id] = cm;
                         RegisterCardPoolFallback(id, cm);
                         break;
                     case RelicModel rm:
                         TrySet(_relics, id, rm.Title);
+                        _relicModels[id] = rm;
                         break;
                     case CharacterModel chm:
-                        TrySet(_chars, AnalyticsAggregator.NormalizeCharacterId(id), chm.Title);
+                        string normChar = AnalyticsAggregator.NormalizeCharacterId(id);
+                        TrySet(_chars, normChar, chm.Title);
+                        _charModels[normChar] = chm;
                         break;
                     case MonsterModel mm:
                         TrySet(_monsters, id, mm.Title);
@@ -103,13 +124,33 @@ internal static class NameResolver
             Log.Warn("NameResolver live card pools partial skip: " + e.Message);
         }
 
-        // Pre-warm current locale .pck / Workshop index first, then the alternate locale
+        // Pre-warm current locale .pck / Workshop index first, then the alternate locale, then mod asset index
         bool primaryZh = Labels.Chinese;
         Task.Run(() =>
         {
             EnsureLocaleLoaded(primaryZh);
             EnsureLocaleLoaded(!primaryZh);
+            EnsureModAssetsLoaded();
         });
+    }
+
+    private static void EnsureModAssetsLoaded()
+    {
+        if (_modAssets != null)
+        {
+            return;
+        }
+        lock (_assetLock)
+        {
+            if (_modAssets != null)
+            {
+                return;
+            }
+            string gameDir = ResolveGameDir();
+            ModAssetIndex idx = ModAssetIndex.LoadFromGameDir(gameDir);
+            _modAssets = idx;
+            Log.Info($"ModAssetIndex ready: {idx.PckCount} .pck packs, {idx.CardCount} card portraits, {idx.CharCount} character icons indexed");
+        }
     }
 
     private static void RegisterCharacterCardPool(CharacterModel chm, string charEntryId)
@@ -488,5 +529,145 @@ internal static class NameResolver
             "" => Labels.Chinese ? "未知房间" : "Unknown",
             _ => raw ?? (Labels.Chinese ? "未知房间" : "Unknown"),
         };
+    }
+
+    public static Texture2D? GetCardPortrait(string? rawId, bool hd = false)
+    {
+        string id = AnalyticsAggregator.NormalizeModelId(rawId);
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+        var cache = hd ? _cardBigPortraitCache : _cardPortraitCache;
+        if (cache.TryGetValue(id, out Texture2D? cached))
+        {
+            return cached;
+        }
+        Texture2D? tex = null;
+        try
+        {
+            if (_cardModels.TryGetValue(id, out CardModel? cm) && cm != null)
+            {
+                if (cm.HasPortrait)
+                {
+                    tex = hd ? (cm.BigPortrait ?? cm.Portrait) : (cm.Portrait ?? cm.BigPortrait);
+                }
+                if (tex == null && cm.HasBetaPortrait)
+                {
+                    string? bp = cm.BetaPortraitPath;
+                    if (!string.IsNullOrEmpty(bp) && ResourceLoader.Exists(bp))
+                    {
+                        tex = ResourceLoader.Load<Texture2D>(bp);
+                    }
+                    tex ??= cm.Portrait ?? cm.BigPortrait;
+                }
+                if (tex == null)
+                {
+                    string? pp = cm.PortraitPath;
+                    string? mp = CardModel.MissingPortraitPath;
+                    if (!string.IsNullOrEmpty(pp) && !string.Equals(pp, mp, StringComparison.OrdinalIgnoreCase) && ResourceLoader.Exists(pp))
+                    {
+                        tex = ResourceLoader.Load<Texture2D>(pp);
+                    }
+                    if (tex == null && !string.IsNullOrEmpty(cm.BetaPortraitPath) && ResourceLoader.Exists(cm.BetaPortraitPath))
+                    {
+                        tex = ResourceLoader.Load<Texture2D>(cm.BetaPortraitPath);
+                    }
+                }
+            }
+        }
+        catch { tex = null; }
+        cache[id] = tex;
+        if (tex != null)
+        {
+            return tex;
+        }
+
+        ModAssetIndex? ma = _modAssets;
+        if (ma == null)
+        {
+            // Background scan not finished yet; remove null cache so next render retries.
+            cache.Remove(id);
+            return null;
+        }
+        try
+        {
+            tex = ma.GetCardPortrait(id);
+        }
+        catch { tex = null; }
+        cache[id] = tex;
+        return tex;
+    }
+
+    public static Texture2D? GetCharacterIcon(string? rawId)
+    {
+        string id = AnalyticsAggregator.NormalizeCharacterId(rawId);
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+        if (_charIconCache.TryGetValue(id, out Texture2D? cached))
+        {
+            return cached;
+        }
+        Texture2D? tex = null;
+        try
+        {
+            if (_charModels.TryGetValue(id, out CharacterModel? chm) && chm != null)
+            {
+                tex = chm.IconTexture ?? chm.CharacterSelectIcon;
+                if (tex == null && !string.IsNullOrEmpty(chm.IconTexturePath) && ResourceLoader.Exists(chm.IconTexturePath))
+                {
+                    tex = ResourceLoader.Load<Texture2D>(chm.IconTexturePath);
+                }
+                if (tex == null && !string.IsNullOrEmpty(chm.CharacterSelectIconPath) && ResourceLoader.Exists(chm.CharacterSelectIconPath))
+                {
+                    tex = ResourceLoader.Load<Texture2D>(chm.CharacterSelectIconPath);
+                }
+            }
+        }
+        catch { tex = null; }
+        if (tex != null)
+        {
+            _charIconCache[id] = tex;
+            return tex;
+        }
+
+        ModAssetIndex? ma = _modAssets;
+        if (ma == null)
+        {
+            return null;
+        }
+        try
+        {
+            tex = ma.GetCharacterIcon(id);
+        }
+        catch { tex = null; }
+        _charIconCache[id] = tex;
+        return tex;
+    }
+
+    public static Texture2D? GetRelicIcon(string? rawId)
+    {
+        string id = AnalyticsAggregator.NormalizeModelId(rawId);
+        if (string.IsNullOrEmpty(id))
+        {
+            return null;
+        }
+        if (_relicIconCache.TryGetValue(id, out Texture2D? cached))
+        {
+            return cached;
+        }
+        Texture2D? tex = null;
+        try
+        {
+            if (_relicModels.TryGetValue(id, out RelicModel? rm) && rm != null)
+            {
+                tex = rm.Icon;
+            }
+        }
+        catch { tex = null; }
+        _relicIconCache[id] = tex;
+        return tex;
     }
 }
